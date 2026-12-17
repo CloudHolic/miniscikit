@@ -1,5 +1,5 @@
 """Classical machine learning algorithms implemented with NumPy only."""
 
-from minisk import base, exceptions, preprocessing, utils
+from minisk import exceptions, metrics, preprocessing
 
-__all__ = ["base", "exceptions", "preprocessing", "utils"]
+__all__ = ["exceptions", "metrics", "preprocessing"]

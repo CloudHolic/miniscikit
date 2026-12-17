@@ -39,4 +39,6 @@ select = [
 	"SIM",
 	"UP",
 ]
-ignore = ["N803", "N806"]
+
+[tool.ruff.lint.pep8-naming]
+extend-ignore-names = ["X", "Y", "X_norm_squared", "Y_norm_squared"]

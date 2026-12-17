@@ -1,5 +1,5 @@
 """Feature preprocessing."""
 
-from minisk.preprocessing._data import StandardScaler
+from minisk.preprocessing._scaler import StandardScaler
 
 __all__ = ["StandardScaler"]
