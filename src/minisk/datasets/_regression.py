@@ -23,12 +23,12 @@ def make_regression(
 	"""Draw samples and compute their targets with a random linear model."""
 	check_at_least(1, n_samples=n_samples, n_features=n_features, n_targets=n_targets)
 	check_at_least(0, n_informative=n_informative, noise=noise)
-	
+
 	if not 0 <= tail_strength <= 1:
 		raise ValueError(f"tail_strength must be in [0, 1], got {tail_strength}")
 
 	rng = as_generator(random_state)
-	
+
 	if effective_rank is None:
 		samples = rng.standard_normal((n_samples, n_features))
 	else:
@@ -38,13 +38,13 @@ def make_regression(
 	# The samples are in random order already, so only the features need shuffling.
 	features = rng.permutation(n_features) if shuffle else np.arange(n_features)
 	informative = features[:n_informative]
-	
+
 	coefficients = np.zeros((n_features, n_targets))
 	coefficients[informative] = rng.uniform(0, 100, (len(informative), n_targets))
-	
+
 	targets = samples @ coefficients + bias
 	targets += rng.normal(scale=noise, size=targets.shape)
-	
+
 	if n_targets == 1:
 		targets, coefficients = targets[:, 0], coefficients[:, 0]
 
