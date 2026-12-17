@@ -6,7 +6,7 @@ type Seed = int | np.integer | np.random.RandomState | None
 
 
 def as_generator(random_state: Seed) -> np.random.Generator:
-	"""Create a generator froma ``random_state`` argument."""
+	"""Create a generator from a ``random_state`` argument."""
 	if isinstance(random_state, int | np.integer):
 		return np.random.default_rng(int(random_state))
 	if random_state is not None and not isinstance(random_state, np.random.RandomState):
