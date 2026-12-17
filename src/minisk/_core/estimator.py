@@ -12,11 +12,7 @@ from minisk.exceptions import NotFittedError
 
 
 class Estimator:
-	"""An object configured by its constructor parameters and fitted to data.
-
-	Subclasses store every parameter unmodified under its own name, and set ``n_features_in_``
-	when fitted.
-	"""
+	"""An object configured by its constructor parameters and fitted to data."""
 
 	n_features_in_: int
 

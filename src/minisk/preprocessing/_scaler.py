@@ -11,10 +11,7 @@ from minisk.preprocessing._moments import Moments
 
 
 class StandardScaler(Transformer):
-	"""Shift and scale each feature to have zero mean and unit variance.
-
-	NaNs are ignored when fitting and kept when transforming.
-	"""
+	"""Shift and scale each feature to have zero mean and unit variance."""
 
 	n_samples_seen_: float | np.ndarray
 	mean_: np.ndarray | None

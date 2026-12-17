@@ -9,10 +9,7 @@ from minisk._core.inputs import as_matrix, as_vector
 def linear_kernel(
 	X: ArrayLike, Y: ArrayLike | None = None, dense_output: bool = True
 ) -> np.ndarray:
-	"""Compute the linear kernel ``x @ y``.
-
-	``dense_output`` only matters for sparse inputs, so it has no effect here.
-	"""
+	"""The linear kernel ``x @ y``."""
 	X, Y = _as_pair(X, Y)
 	return X @ Y.T
 
@@ -24,10 +21,7 @@ def polynomial_kernel(
 	gamma: float | None = None,
 	coef0: float = 1,
 ) -> np.ndarray:
-	"""Compute the polynomial kernel ``(gamma * x @ y + coef0) ** degree``.
-
-	``gamma`` defaults to ``1 / n_features``.
-	"""
+	"""The polynomial kernel ``(gamma * x @ y + coef0) ** degree``."""
 	if degree < 1:
 		raise ValueError(f"degree must be at least 1, got {degree}")
 
@@ -43,10 +37,7 @@ def polynomial_kernel(
 
 
 def rbf_kernel(X: ArrayLike, Y: ArrayLike | None = None, gamma: float | None = None) -> np.ndarray:
-	"""Compute the Gaussian kernel ``exp(-gamma * ||x - y||^2)``.
-
-	``gamma`` defaults to ``1 / n_features``.
-	"""
+	"""The Gaussian kernel ``exp(-gamma * ||x - y||^2)``."""
 	X, Y = _as_pair(X, Y)
 	kernel = euclidean_distances(X, Y, squared=True)
 	kernel *= -_resolve_gamma(gamma, X.shape[1])
@@ -62,11 +53,7 @@ def euclidean_distances(
 	squared: bool = False,
 	X_norm_squared: ArrayLike | None = None,
 ) -> np.ndarray:
-	"""Compute the Euclidean distances, using ``||x||^2 - 2 * x @ y + ||y||^2``.
-
-	Precomputed squared norms are ignored if they are float32. If ``Y`` is missing or is ``X``,
-	``Y_norm_squared`` is ignored as well.
-	"""
+	"""The Euclidean distances ``||x||^2 - 2 * x @ y + ||y||^2``."""
 	X, Y = _as_pair(X, Y)
 	same = Y is X
 	dtype = X.dtype

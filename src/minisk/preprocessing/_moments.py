@@ -8,10 +8,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class Moments:
-	"""Total weight, mean and variance of each feature, ignoring NaNs.
-
-	The mean and variance of a feature without any weight are 0.
-	"""
+	"""Total weight, mean and variance of each feature, ignoring NaNs."""
 
 	weight: np.ndarray
 	mean: np.ndarray

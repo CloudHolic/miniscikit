@@ -16,10 +16,7 @@ def accuracy_score(
 	normalize: bool = True,
 	sample_weight: ArrayLike | None = None,
 ) -> float:
-	"""Return the fraciton of correct samples, or their total weight if not ``normalize``.
-
-	A sample with multiple labels is correct only if all of them are.
-	"""
+	"""Return the fraction of correct samples, or their total weight if not ``normalize``."""
 	truth, predicted = as_labels(y_true), as_labels(y_pred)
 	_check_same_shape(truth, predicted)
 	if is_numeric(truth) != is_numeric(predicted):
@@ -39,11 +36,7 @@ def mean_squared_error(
 	sample_weight: ArrayLike | None = None,
 	multioutput: Literal["raw_values", "uniform_average"] | ArrayLike = "uniform_average",
 ) -> float | np.ndarray:
-	"""Return the mean squared error, averaged over the outputs.
-
-	``multioutput`` can also be the weight of each output in that average, or ``"raw_values"`` to
-	get one error per output.
-	"""
+	"""Return the mean squared error, averaged over the outputs."""
 	truth, predicted = as_columns(y_true), as_columns(y_pred)
 	_check_same_shape(truth, predicted)
 

@@ -5,11 +5,7 @@ from numpy.typing import ArrayLike
 
 
 def as_matrix(values: ArrayLike, *, allow_nan: bool = False, copy: bool = False) -> np.ndarray:
-	"""Convert the input to a non-empty float matrix with one row per sample.
-
-	float32 is kept, and any other dtype becomes float64. The result may share memory with the
-	input unless ``copy`` is True.
-	"""
+	"""Convert the input to a non-empty float matrix with one row per sample."""
 	matrix = _as_floats(values)
 	if matrix.ndim != 2:
 		raise ValueError(f"Expected a 2D array, got {matrix.ndim}D")
@@ -52,6 +48,13 @@ def as_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray:
 		raise ValueError("At least one sample weight must be non-zero")
 
 	return weights
+
+
+def check_at_least(minimum: float, **arguments: float | np.number) -> None:
+	"""Raise an error naming the first argument that is below the minimum."""
+	for name, value in arguments.items():
+		if not value >= minimum:
+			raise ValueError(f"{name} must be at least {minimum}, got {value}")
 
 
 def _as_floats(values: ArrayLike) -> np.ndarray:

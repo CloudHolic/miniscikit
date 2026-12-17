@@ -5,11 +5,7 @@ from numpy.typing import ArrayLike
 
 
 def as_labels(values: ArrayLike) -> np.ndarray:
-	"""Convert the input to one class label per sample, or to a label indicator matrix.
-
-	An indicator matrix has one row per sample and one column per label, with at least 2 columns
-	and at most 2 distinct values.
-	"""
+	"""Convert the input to one class label per sample, or to a label indicator matrix."""
 	labels = np.asarray(values)
 	if labels.ndim == 2 and labels.shape[1] == 1:
 		labels = labels[:, 0]

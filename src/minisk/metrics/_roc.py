@@ -22,16 +22,7 @@ def roc_auc_score(
 	multi_class: Literal["raise", "ovr", "ovo"] = "raise",
 	labels: ArrayLike | None = None,
 ) -> float | np.ndarray:
-	"""Return the probability that a positive sample gets a higher score than a negative one.
-
-	Binary targets need the scores of the greater label. Multiclass targets need one column of
-	probabilities per class, in the order of ``labels`` or else of the sorted classes, and compare
-	each class with the rest ("ovr") or with each other class ("ovo"). Indicator matrices need one
-	column of scores per label.
-
-	``max_fpr`` limits the area to lower false positive rates, rescaled so that random scores still
-	get 0.5.
-	"""
+	"""Return the probability that a positive sample gets a higher score than a negative one."""
 	if average not in {"micro", "macro", "samples", "weighted", None}:
 		raise ValueError(f"Unknown average {average!r}")
 	if multi_class not in {"raise", "ovr", "ovo"}:
