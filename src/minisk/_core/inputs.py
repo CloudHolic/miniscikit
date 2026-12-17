@@ -18,7 +18,7 @@ def as_matrix(values: ArrayLike, *, allow_nan: bool = False, copy: bool = False)
 
 	if np.isinf(matrix).any() or (not allow_nan and np.isnan(matrix).any()):
 		raise ValueError(
-			"Input contians infinity" if allow_nan else "Input contains NaN or infinity"
+			"Input contains infinity" if allow_nan else "Input contains NaN or infinity"
 		)
 
 	return matrix.copy() if copy and np.may_share_memory(matrix, values) else matrix
@@ -37,7 +37,14 @@ def as_vector(values: ArrayLike, n_samples: int) -> np.ndarray:
 
 def as_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray:
 	"""Convert sample weights to a vector, weighting every sample equally if there are none."""
-	return np.ones(n_samples) if sample_weight is None else as_vector(sample_weight, n_samples)
+	if sample_weight is None:
+		return np.ones(n_samples)
+
+	weights = as_vector(sample_weight, n_samples)
+	if not weights.any():
+		raise ValueError("At least one sample weight must be non-zero")
+
+	return weights
 
 
 def _as_floats(values: ArrayLike) -> np.ndarray:
