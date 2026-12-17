@@ -24,6 +24,13 @@ def as_matrix(values: ArrayLike, *, allow_nan: bool = False, copy: bool = False)
 	return matrix.copy() if copy and np.may_share_memory(matrix, values) else matrix
 
 
+def as_columns(values: ArrayLike) -> np.ndarray:
+	"""Convert the input to a finite float matrix, making a 1D array its only column."""
+	array = np.asarray(values)
+
+	return as_matrix(array[:, np.newaxis] if array.ndim == 1 else array)
+
+
 def as_vector(values: ArrayLike, n_samples: int) -> np.ndarray:
 	"""Convert the input to a finite float64 vector with one value per sample."""
 	vector = _as_floats(values).astype(np.float64, copy=False)

@@ -5,7 +5,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk._core.inputs import as_matrix, as_vector, as_weights
+from minisk._core.inputs import as_columns, as_vector, as_weights
 from minisk._core.labels import as_labels, is_numeric
 
 
@@ -16,7 +16,7 @@ def accuracy_score(
 	normalize: bool = True,
 	sample_weight: ArrayLike | None = None,
 ) -> float:
-	"""Return the fraciton of correct samples, or their total weight if ot ``normalize``.
+	"""Return the fraciton of correct samples, or their total weight if not ``normalize``.
 
 	A sample with multiple labels is correct only if all of them are.
 	"""
@@ -44,7 +44,7 @@ def mean_squared_error(
 	``multioutput`` can also be the weight of each output in that average, or ``"raw_values"`` to
 	get one error per output.
 	"""
-	truth, predicted = _as_outputs(y_true), _as_outputs(y_pred)
+	truth, predicted = as_columns(y_true), as_columns(y_pred)
 	_check_same_shape(truth, predicted)
 
 	squares = (truth - predicted) ** 2
@@ -64,13 +64,6 @@ def mean_squared_error(
 	return float(np.average(errors, weights=as_vector(multioutput, len(errors))))
 
 
-def _as_outputs(values: ArrayLike) -> np.ndarray:
-	"""Convert the input to a matrix with one column per output."""
-	outputs = np.asarray(values)
-
-	return as_matrix(outputs[:, np.newaxis] if outputs.ndim == 1 else outputs)
-
-
 def _check_same_shape(truth: np.ndarray, predicted: np.ndarray) -> None:
 	if truth.shape != predicted.shape:
-		raise ValueError(f"y_true has shape {truth.shape}, but y_pred has {predicted}.shape")
+		raise ValueError(f"y_true has shape {truth.shape}, but y_pred has {predicted.shape}")
