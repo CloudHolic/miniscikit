@@ -1,16 +1,16 @@
 """Feature scaling."""
 
-from typing import Self
+from typing import Any, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk._core.estimator import Transformer
+from minisk._core.estimator import Estimator
 from minisk._core.inputs import as_matrix, as_weights
 from minisk.preprocessing._moments import Moments
 
 
-class StandardScaler(Transformer):
+class StandardScaler(Estimator):
 	"""Shift and scale each feature to have zero mean and unit variance."""
 
 	n_samples_seen_: float | np.ndarray
@@ -44,6 +44,12 @@ class StandardScaler(Transformer):
 		self._learn(self._moments.merge(Moments.of(X, as_weights(sample_weight, len(X)))))
 
 		return self
+
+	def fit_transform(
+		self, X: ArrayLike, y: ArrayLike | None = None, **fit_params: Any
+	) -> np.ndarray:
+		"""Fit to the samples and return them standardized."""
+		return self.fit(X, y, **fit_params).transform(X)
 
 	def transform(self, X: ArrayLike, copy: bool | None = None) -> np.ndarray:
 		"""Standardize the samples, in place if ``copy`` is False and the dtype allows it."""

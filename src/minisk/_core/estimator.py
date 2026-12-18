@@ -1,7 +1,6 @@
 """Base classes of all estimators."""
 
 import inspect
-from abc import ABC, abstractmethod
 from typing import Any, Self
 
 import numpy as np
@@ -67,24 +66,6 @@ class Estimator:
 			raise ValueError(f"Expected {self.n_features_in_} features, got {samples.shape[1]}")
 
 		return samples
-
-
-class Transformer(Estimator, ABC):
-	"""An estimator that maps samples to a new representation."""
-
-	@abstractmethod
-	def fit(self, X: ArrayLike, y: ArrayLike | None = None) -> Self:
-		"""Learn the transformation from the samples."""
-
-	@abstractmethod
-	def transform(self, X: ArrayLike) -> np.ndarray:
-		"""Apply the learned transformation."""
-
-	def fit_transform(
-		self, X: ArrayLike, y: ArrayLike | None = None, **fit_params: Any
-	) -> np.ndarray:
-		"""Fit to the samples and return them transformed."""
-		return self.fit(X, y, **fit_params).transform(X)
 
 
 def _parameters(estimator: Estimator) -> dict[str, inspect.Parameter]:

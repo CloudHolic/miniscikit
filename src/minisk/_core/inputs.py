@@ -4,9 +4,18 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 
+def as_floats(values: ArrayLike) -> np.ndarray:
+	"""Convert the input to a float64 array, or keep it if it is float32."""
+	array = np.asarray(values)
+	if array.dtype.kind == "c":
+		raise ValueError("Complex data is not supported")
+
+	return array if array.dtype in (np.float32, np.float64) else array.astype(np.float64)
+
+
 def as_matrix(values: ArrayLike, *, allow_nan: bool = False, copy: bool = False) -> np.ndarray:
 	"""Convert the input to a non-empty float matrix with one row per sample."""
-	matrix = _as_floats(values)
+	matrix = as_floats(values)
 	if matrix.ndim != 2:
 		raise ValueError(f"Expected a 2D array, got {matrix.ndim}D")
 	if matrix.size == 0:
@@ -29,7 +38,7 @@ def as_columns(values: ArrayLike) -> np.ndarray:
 
 def as_vector(values: ArrayLike, n_samples: int) -> np.ndarray:
 	"""Convert the input to a finite float64 vector with one value per sample."""
-	vector = _as_floats(values).astype(np.float64, copy=False)
+	vector = as_floats(values).astype(np.float64, copy=False)
 	if vector.shape != (n_samples,):
 		raise ValueError(f"Expected {n_samples} values in a 1D array, got shape {vector.shape}")
 	if not np.isfinite(vector).all():
@@ -55,11 +64,3 @@ def check_at_least(minimum: float, **arguments: float | np.number) -> None:
 	for name, value in arguments.items():
 		if not value >= minimum:
 			raise ValueError(f"{name} must be at least {minimum}, got {value}")
-
-
-def _as_floats(values: ArrayLike) -> np.ndarray:
-	array = np.asarray(values)
-	if array.dtype.kind == "c":
-		raise ValueError("Complex data is not supported")
-
-	return array if array.dtype in (np.float32, np.float64) else array.astype(np.float64)
