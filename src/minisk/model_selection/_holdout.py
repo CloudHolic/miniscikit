@@ -45,7 +45,6 @@ def train_test_split(
 def _split_sizes(
 	n_samples: int, train_size: float | None, test_size: float | None
 ) -> tuple[int, int]:
-	"""Return the numbers of training and test samples."""
 	if train_size is None:
 		n_test = _count(0.25 if test_size is None else test_size, n_samples, ceil)
 		n_train = n_samples - n_test
@@ -60,7 +59,6 @@ def _split_sizes(
 
 
 def _count(size: float, n_samples: int, rounding: Callable[[float], int]) -> int:
-	"""Convert a size, given as a count or a fraction, to a number of samples."""
 	if isinstance(size, int | np.integer):
 		return int(size)
 
@@ -73,7 +71,6 @@ def _count(size: float, n_samples: int, rounding: Callable[[float], int]) -> int
 def _stratified_split(
 	groups: np.ndarray, n_train: int, n_test: int, rng: np.random.Generator
 ) -> tuple[np.ndarray, np.ndarray]:
-	"""Draw the rows of both parts so that each has about the same class proportions."""
 	if groups.ndim not in {1, 2}:
 		raise ValueError(f"stratify must be a 1D or 2D array, got {groups.ndim}D")
 	if groups.dtype.kind == "f" and not np.isfinite(groups).all():
@@ -104,7 +101,6 @@ def _stratified_split(
 
 
 def _allocate(class_sizes: np.ndarray, n_draws: int, rng: np.random.Generator) -> np.ndarray:
-	"""Divide the draws among the classes in proportion, rounding up the largest remainders."""
 	counts, remainders = np.divmod(class_sizes * n_draws, class_sizes.sum())
 	ties = rng.random(len(counts))
 	largest_first = np.lexsort([ties, -remainders])
@@ -114,5 +110,4 @@ def _allocate(class_sizes: np.ndarray, n_draws: int, rng: np.random.Generator) -
 
 
 def _take(array: Any, rows: np.ndarray) -> Any:
-	"""Select rows of an array, or of any other sequence as a list."""
 	return array[rows] if isinstance(array, np.ndarray) else [array[row] for row in rows]

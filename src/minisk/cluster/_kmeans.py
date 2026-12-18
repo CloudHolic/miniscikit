@@ -129,7 +129,6 @@ class KMeans(Estimator):
 		return np.array([f"kmeans{i}" for i in range(len(self.cluster_centers_))], dtype=object)
 
 	def _check_parameters(self, X: np.ndarray) -> np.ndarray | None:
-		"""Validate the parameters and return the initial centers if ``init`` gives them."""
 		check_counts(n_clusters=self.n_clusters, max_iter=self.max_iter)
 
 		if self.n_init != "auto":

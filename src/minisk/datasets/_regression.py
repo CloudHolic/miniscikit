@@ -54,7 +54,6 @@ def make_regression(
 def _low_rank_matrix(
 	n_rows: int, n_columns: int, rank: int, tail_strength: float, rng: np.random.Generator
 ) -> np.ndarray:
-	"""Draw a matrix whose singular values drop quickly after ``rank``, except for a slow tail."""
 	full_rank = rng.standard_normal((n_rows, n_columns))
 	left, values, right = np.linalg.svd(full_rank, full_matrices=False)
 	position = np.arange(len(values)) / rank

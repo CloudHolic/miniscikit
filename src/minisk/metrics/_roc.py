@@ -67,7 +67,6 @@ def roc_auc_score(
 
 
 def _positives(indicators: np.ndarray, scores: np.ndarray) -> np.ndarray:
-	"""Return where an indicator matrix marks a label as present."""
 	if indicators.shape != scores.shape:
 		raise ValueError(f"y_true has shape {indicators.shape}, but y_score has {scores.shape}")
 	if not any(np.isin(indicators, values).all() for values in ([0, 1], [-1, 1])):
@@ -77,7 +76,6 @@ def _positives(indicators: np.ndarray, scores: np.ndarray) -> np.ndarray:
 
 
 def _members(truth: np.ndarray, scores: np.ndarray, classes: np.ndarray) -> np.ndarray:
-	"""Return which class, given by the column, each sample belongs to."""
 	if not np.allclose(scores.sum(axis=1), 1):
 		raise ValueError("Multiclass scores must be probabilities that sum to 1 for each sample")
 	if not np.array_equal(classes, np.unique(classes)):
@@ -99,7 +97,6 @@ def _average_area(
 	average: str | None,
 	limit: float,
 ) -> float | np.ndarray:
-	"""Treat each column as a binary problem and average the areas."""
 	n_columns = positives.shape[1]
 
 	if average == "micro":
@@ -119,7 +116,6 @@ def _average_area(
 
 
 def _pairwise_area(members: np.ndarray, scores: np.ndarray, *, weighted: bool) -> float:
-	"""Average the areas of all pairs of classes, using only the samples of each pair."""
 	areas, sizes = [], []
 	for pair in combinations(np.flatnonzero(members.any(axis=0)), 2):
 		rows = members[:, pair].any(axis=1)
@@ -131,13 +127,12 @@ def _pairwise_area(members: np.ndarray, scores: np.ndarray, *, weighted: bool) -
 
 
 def _weighted_mean(areas: np.ndarray, weights: np.ndarray) -> float:
-	"""Average the areas, leaving out undefined ones that have no weight."""
 	used = weights != 0
 	return float(np.average(areas[used], weights=weights[used])) if used.any() else 0.0
 
 
 def _area(positive: np.ndarray, scores: np.ndarray, weights: np.ndarray, limit: float) -> float:
-	"""Return the area of a binary problem up to the false positive rate ``limit``."""
+	"""The area of a binary problem up to the false positive rate ``limit``."""
 	order = np.argsort(-scores)
 
 	# Samples with equal scores cannot be separated, so the curve only has a point after the last.

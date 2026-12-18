@@ -58,7 +58,6 @@ class Estimator:
 	def _as_new_samples(
 		self, values: ArrayLike, *, allow_nan: bool = False, copy: bool = False
 	) -> np.ndarray:
-		"""Convert samples given after fitting, which must have the features seen by ``fit``."""
 		self._check_fitted()
 
 		samples = as_matrix(values, allow_nan=allow_nan, copy=copy)

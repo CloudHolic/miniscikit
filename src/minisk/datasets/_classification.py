@@ -101,7 +101,6 @@ def make_classification(
 def _cluster_sizes(
 	n_samples: int, n_classes: int, n_clusters_per_class: int, weights: ArrayLike | None
 ) -> np.ndarray:
-	"""Divide the samples among the clusters, where cluster i belongs to class i % n_classes."""
 	shares = np.full(n_classes, 1 / n_classes) if weights is None else np.asarray(weights)
 	if len(shares) == n_classes - 1:
 		shares = np.append(shares, 1 - shares.sum())
@@ -118,7 +117,6 @@ def _cluster_sizes(
 
 
 def _distinct_vertices(n_vertices: int, n_dims: int, rng: np.random.Generator) -> np.ndarray:
-	"""Draw different vertices of the hypercube between -1 and 1."""
 	# 62 bits fit in an int64 and are enough to keep the vertices different.
 	n_coded = min(n_dims, 62)
 	codes = rng.choice(2**n_coded, n_vertices, replace=False)

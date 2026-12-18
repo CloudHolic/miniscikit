@@ -97,7 +97,6 @@ class StandardScaler(Estimator):
 
 
 def _scale(weight: np.ndarray, mean: np.ndarray, var: np.ndarray) -> np.ndarray:
-	"""Return the standard deviation, or 1 for constant features."""
 	# Summing n equal values can be off by n * eps relative to the mean, which is not real spread.
 	rounding_error = weight * np.finfo(np.float64).eps * np.abs(mean)
 	deviation = np.sqrt(var)

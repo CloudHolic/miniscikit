@@ -77,7 +77,6 @@ def euclidean_distances(
 
 
 def _as_pair(first: ArrayLike, second: ArrayLike | None) -> tuple[np.ndarray, np.ndarray]:
-	"""Convert both inputs to one dtype, returning the first twice if the second adds nothing."""
 	a = as_matrix(first)
 	if second is None or second is first:
 		return a, a
