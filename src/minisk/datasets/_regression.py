@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from minisk._core.inputs import check_at_least
+from minisk._core.parameters import check_at_least
 from minisk._core.random import Seed, as_generator
 
 

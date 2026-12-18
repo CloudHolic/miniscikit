@@ -59,8 +59,10 @@ def as_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray:
 	return weights
 
 
-def check_at_least(minimum: float, **arguments: float | np.number) -> None:
-	"""Raise an error naming the first argument that is below the minimum."""
-	for name, value in arguments.items():
-		if not value >= minimum:
-			raise ValueError(f"{name} must be at least {minimum}, got {value}")
+def as_nonnegative_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray:
+	"""Convert the sample weights as ``as_weights`` does, rejecting negative ones."""
+	weights = as_weights(sample_weight, n_samples)
+	if (weights < 0).any():
+		raise ValueError("Sample weights must be non-negative")
+
+	return weights

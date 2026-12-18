@@ -1,6 +1,7 @@
 """Classical machine learning algorithms implemented with NumPy only."""
 
 from minisk import (
+	cluster,
 	datasets,
 	decomposition,
 	exceptions,
@@ -11,6 +12,7 @@ from minisk import (
 )
 
 __all__ = [
+	"cluster",
 	"datasets",
 	"decomposition",
 	"exceptions",

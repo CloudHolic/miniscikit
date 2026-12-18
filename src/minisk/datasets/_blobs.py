@@ -3,7 +3,8 @@
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk._core.inputs import as_matrix, as_vector, check_at_least
+from minisk._core.inputs import as_matrix, as_vector
+from minisk._core.parameters import check_at_least
 from minisk._core.random import Seed, as_generator
 
 
