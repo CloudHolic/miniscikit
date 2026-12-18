@@ -72,7 +72,7 @@ class StandardScaler(Estimator):
 		return X
 
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
-		"""Return the feature names, which are ``x0``, ``x1``, ... unless they are given."""
+		"""Feature names, which are ``x0``, ``x1``, ... unless they are given."""
 		self._check_fitted()
 		if input_features is None:
 			return np.array([f"x{i}" for i in range(self.n_features_in_)], dtype=object)

@@ -9,7 +9,9 @@ from numpy.typing import ArrayLike
 from minisk._core.estimator import Estimator
 from minisk._core.inputs import as_matrix
 from minisk._core.parameters import check_at_least, check_counts
-from minisk._core.random import Seed
+from minisk._core.random import Seed, as_generator
+from minisk._linalg.lanczos import partial_svd
+from minisk._linalg.randomized import randomized_svd
 
 type Solver = Literal["auto", "full", "covariance_eigh", "arpack", "randomized"]
 type Normalizer = Literal["auto", "QR", "LU", "none"]
@@ -25,6 +27,7 @@ class PCA(Estimator):
 	explained_variance_: np.ndarray
 	explained_variance_ratio_: np.ndarray
 	singular_values_: np.ndarray
+	noise_variance_: np.floating
 	_scale: np.ndarray
 
 	def __init__(
@@ -63,7 +66,7 @@ class PCA(Estimator):
 		return scores / self._scale if self.whiten else scores
 
 	def transform(self, X: ArrayLike) -> np.ndarray:
-		"""Return the coordinates of the samples along the components."""
+		"""Coordinates of the samples along the components."""
 		scores = (self._as_new_samples(X) - self.mean_) @ self.components_.T
 
 		return scores / self._scale if self.whiten else scores
@@ -81,8 +84,48 @@ class PCA(Estimator):
 
 		return scores @ self.components_ + self.mean_
 
+	def score(self, X: ArrayLike, y: ArrayLike | None = None) -> float:
+		"""Average log-likelihood of the samples."""
+		return float(self.score_samples(X).mean())
+
+	def score_samples(self, X: ArrayLike) -> np.ndarray:
+		"""Log-likelihood of each sample."""
+		centered = self._as_new_samples(X) - self.mean_
+		variance = self._model_variance()
+		n_features = self.n_features_in_
+		coordinates = centered @ self.components_.T
+		distance = (coordinates**2 / variance).sum(axis=1)
+		log_det = np.log(variance).sum()
+
+		# Measuring what lies outside the components directly keeps a tiny noise variance accurate.
+		if self.n_components_ < n_features:
+			residual = centered - coordinates @ self.components_
+			distance = distance + (residual**2).sum(axis=1) / self.noise_variance_
+			log_det = log_det + (n_features - self.n_components_) * np.log(self.noise_variance_)
+
+		return -(distance + log_det + n_features * math.log(2 * math.pi)) / 2
+
+	def get_covariance(self) -> np.ndarray:
+		"""Covariance of the samples."""
+		self._check_fitted()
+		eye = np.eye(self.n_features_in_, dtype=self.components_.dtype)
+
+		return (self.components_.T * self._spread()) @ self.components_ + self.noise_variance_ * eye
+
+	def get_precision(self) -> np.ndarray:
+		"""Inverse of the covariance."""
+		variance = self._model_variance()
+		components = self.components_
+		precision = (components.T / variance) @ components
+
+		if self.n_components_ < self.n_features_in_:
+			eye = np.eye(self.n_features_in_, dtype=components.dtype)
+			precision = precision + (eye - components.T @ components) / self.noise_variance_
+
+		return precision
+
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
-		"""Return the output feature names, which are ``pca0``, ``pca1``, ..."""
+		"""Output feature names, which are ``pca0``, ``pca1``, ..."""
 		self._check_fitted()
 
 		if input_features is not None:
@@ -109,21 +152,32 @@ class PCA(Estimator):
 			rank = min(n_samples, n_features)
 
 			# Rounding can make eigenvalues of a singular covariance slightly negative.
-			variance = np.maximum(eigenvalues[::-1][:rank], 0)
+			spectrum = np.maximum(eigenvalues[::-1], 0)
+			variance = spectrum[:rank]
 			vt = eigenvectors[:, ::-1].T[:rank]
 			singular_values = np.sqrt(variance * (n_samples - 1))
+			total = variance.sum()
 			u = None
 		elif solver == "full":
 			X -= self.mean_
 			u, singular_values, vt = np.linalg.svd(X, full_matrices=False)
 			variance = singular_values**2 / (n_samples - 1)
+			spectrum = variance
+			total = variance.sum()
 		else:
-			raise NotImplementedError(f"svd_solver={solver!r} is not available yet")
+			rank = _truncated_rank(self.n_components, solver, n_samples, n_features)
+			X -= self.mean_
+			u, singular_values, vt = self._truncated_svd(X, solver, rank)
+			variance = singular_values**2 / (n_samples - 1)
+			spectrum = None
+			# The ratios are shares of all the variance, not only of the components found.
+			total = X.var(axis=0, ddof=1).sum()
 
 		# The sign of each component is arbitrary, so make its largest entry positive.
 		signs = np.sign(vt[np.arange(len(vt)), np.abs(vt).argmax(axis=1)])
 		vt = vt * signs[:, np.newaxis]
-		ratio = variance / variance.sum()
+		ratio = variance / total
+
 		n_components = _count_components(self.n_components, variance, ratio, n_samples)
 
 		# Whitening a component with no real spread would only amplify rounding errors.
@@ -135,6 +189,9 @@ class PCA(Estimator):
 		self.explained_variance_ = variance[:n_components]
 		self.explained_variance_ratio_ = ratio[:n_components]
 		self.singular_values_ = singular_values[:n_components]
+		self.noise_variance_ = _noise_variance(
+			spectrum, variance, total, n_components, min(n_samples, n_features)
+		)
 		self._scale = np.where(negligible, 1, np.sqrt(variance))[:n_components]
 		self.n_features_in_ = n_features
 
@@ -142,6 +199,46 @@ class PCA(Estimator):
 			return X @ self.components_.T
 
 		return (u * signs)[:, :n_components] * singular_values[:n_components]
+
+	def _spread(self) -> np.ndarray:
+		spread = np.maximum(self.explained_variance_ - self.noise_variance_, 0)
+
+		# With whitening the model is built from components scaled by their standard deviations.
+		return spread * self.explained_variance_ if self.whiten else spread
+
+	def _model_variance(self) -> np.ndarray:
+		self._check_fitted()
+		variance = self._spread() + self.noise_variance_
+		# Without noise the components alone must span every feature with some spread.
+		negligible = len(variance) * np.finfo(variance.dtype).eps * variance.max(initial=0)
+		if self.noise_variance_ <= 0 and (
+			self.n_components_ < self.n_features_in_ or np.any(variance <= negligible)
+		):
+			raise np.linalg.LinAlgError(
+				"The covariance of the probabilistic model is singular, "
+				f"with a noise variance of {self.noise_variance_}"
+			)
+
+		return variance
+
+	def _truncated_svd(
+		self, X: np.ndarray, solver: Solver, rank: int
+	) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+		rng = as_generator(self.random_state)
+		if solver == "arpack":
+			return partial_svd(X, rank, tol=self.tol, rng=rng)
+
+		n_iter = self.iterated_power
+		if n_iter == "auto":
+			n_iter = 7 if rank < 0.1 * min(X.shape) else 4
+
+		normalizer = self.power_iteration_normalizer
+		if normalizer == "auto":
+			normalizer = "none" if n_iter <= 2 else "LU"
+
+		return randomized_svd(
+			X, rank, n_oversamples=self.n_oversamples, n_iter=n_iter, normalizer=normalizer, rng=rng
+		)
 
 	def _check_parameters(self, n_samples: int, n_features: int) -> None:
 		if self.svd_solver not in ("auto", "full", "covariance_eigh", "arpack", "randomized"):
@@ -187,6 +284,41 @@ def _choose_solver(
 		return "randomized"
 
 	return "full"
+
+
+def _truncated_rank(
+	n_components: float | str | None, solver: Solver, n_samples: int, n_features: int
+) -> int:
+	limit = min(n_samples, n_features)
+	if solver == "arpack":
+		limit -= 1
+
+	if n_components is None:
+		n_components = limit
+
+	if not isinstance(n_components, int | np.integer) or not 1 <= n_components <= limit:
+		raise ValueError(
+			f"svd_solver={solver!r} needs an integer n_components from 1 to {limit}, "
+			f"got {n_components!r}"
+		)
+
+	return int(n_components)
+
+
+def _noise_variance(
+	spectrum: np.ndarray | None,
+	variance: np.ndarray,
+	total: np.floating,
+	n_components: int,
+	limit: int,
+) -> np.floating:
+	if n_components == limit:
+		return variance.dtype.type(0)
+
+	if spectrum is not None:
+		return spectrum[n_components:].mean()
+
+	return (total - variance[:n_components].sum()) / (limit - n_components)
 
 
 def _count_components(

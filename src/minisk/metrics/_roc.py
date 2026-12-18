@@ -22,7 +22,7 @@ def roc_auc_score(
 	multi_class: Literal["raise", "ovr", "ovo"] = "raise",
 	labels: ArrayLike | None = None,
 ) -> float | np.ndarray:
-	"""Return the probability that a positive sample gets a higher score than a negative one."""
+	"""Probability that a positive sample gets a higher score than a negative one."""
 	if average not in {"micro", "macro", "samples", "weighted", None}:
 		raise ValueError(f"Unknown average {average!r}")
 	if multi_class not in {"raise", "ovr", "ovo"}:

@@ -17,7 +17,7 @@ class Clustering(NamedTuple):
 
 
 def assign(X: np.ndarray, centers: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-	"""Return the nearest center of each sample and the squared distance to it."""
+	"""Nearest center of each sample and the squared distance to it."""
 	distances = euclidean_distances(X, centers, squared=True)
 	labels = distances.argmin(axis=1)
 
@@ -31,7 +31,7 @@ def cluster_means(
 	distances: np.ndarray,
 	centers: np.ndarray,
 ) -> np.ndarray:
-	"""Return the weighted mean of each cluster, restarting empty ones at the farthest samples."""
+	"""Weighted mean of each cluster, restarting empty ones at the farthest samples."""
 	n_clusters = len(centers)
 	totals = np.bincount(labels, weights=weights, minlength=n_clusters)
 	empty = np.flatnonzero(totals == 0)

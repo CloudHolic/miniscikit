@@ -101,24 +101,24 @@ class KMeans(Estimator):
 		return self.fit(X, y, sample_weight).transform(X)
 
 	def predict(self, X: ArrayLike) -> np.ndarray:
-		"""Return the index of the nearest center for each sample."""
+		"""Index of the nearest center for each sample."""
 		return assign(self._as_new_samples(X), self.cluster_centers_)[0]
 
 	def transform(self, X: ArrayLike) -> np.ndarray:
-		"""Return the distance from each sample to each center."""
+		"""The distance from each sample to each center."""
 		return euclidean_distances(self._as_new_samples(X), self.cluster_centers_)
 
 	def score(
 		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> float:
-		"""Return the negative weighted sum of squared distances to the nearest centers."""
+		"""Negative weighted sum of squared distances to the nearest centers."""
 		X = self._as_new_samples(X)
 		distances = assign(X, self.cluster_centers_)[1]
 
 		return -float(as_nonnegative_weights(sample_weight, len(X)) @ distances)
 
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
-		"""Return the output feature names, which are ``kmeans0``, ``kmeans1``, ..."""
+		"""Output feature names, which are ``kmeans0``, ``kmeans1``, ..."""
 		self._check_fitted()
 
 		if input_features is not None:

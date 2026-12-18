@@ -26,7 +26,7 @@ class Moments:
 		return cls(weight, mean, _divide(sample_weight @ squared_deviations, weight))
 
 	def merge(self, other: Self) -> Self:
-		"""Return the moments of both batches together."""
+		"""Moments of both batches together."""
 		weight = self.weight + other.weight
 		share = _divide(other.weight, weight)
 		shift = other.mean - self.mean
