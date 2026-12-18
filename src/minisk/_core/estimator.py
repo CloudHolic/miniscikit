@@ -16,7 +16,7 @@ class Estimator:
 	n_features_in_: int
 
 	def get_params(self, deep: bool = True) -> dict[str, Any]:
-		"""Return the parameters, including those of nested estimators if ``deep`` is True."""
+		"""Parameters including those of nested estimators if ``deep`` is True."""
 		params = {name: getattr(self, name) for name in _parameters(self)}
 
 		if deep:

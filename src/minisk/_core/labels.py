@@ -23,5 +23,5 @@ def as_labels(values: ArrayLike) -> np.ndarray:
 
 
 def is_numeric(labels: np.ndarray) -> bool:
-	"""Return whether the labels are numbers or booleans rather than strings."""
+	"""Whether the labels are numbers or booleans rather than strings."""
 	return labels.dtype.kind in "biuf"
