@@ -1,6 +1,7 @@
 """K-means clustering."""
 
 import warnings
+from collections.abc import Callable
 from typing import Literal, Self
 
 import numpy as np
@@ -10,9 +11,9 @@ from minisk._core.estimator import Estimator
 from minisk._core.inputs import as_matrix, as_nonnegative_weights
 from minisk._core.parameters import check_at_least, check_counts
 from minisk._core.random import Seed, as_generator
-from minisk.cluster._kmeans_plusplus import choose_centers
+from minisk.cluster._kmeans_plusplus import choose_indices, squared_norms
 from minisk.cluster._lloyd import lloyd
-from minisk.cluster._steps import assign
+from minisk.cluster._steps import Clustering, assign
 from minisk.exceptions import ConvergenceWarning
 from minisk.metrics.pairwise import euclidean_distances
 
@@ -29,11 +30,13 @@ class KMeans(Estimator):
 		self,
 		n_clusters: int = 8,
 		*,
-		init: ArrayLike = "k-means++",
+		init: ArrayLike | Callable[..., ArrayLike] = "k-means++",
 		n_init: int | Literal["auto"] = "auto",
 		max_iter: int = 300,
 		tol: float = 0.0001,
 		random_state: Seed = None,
+		copy_x: bool = True,
+		algorithm: Literal["lloyd", "elkan"] = "lloyd",
 	) -> None:
 		self.n_clusters = n_clusters
 		self.init = init
@@ -41,18 +44,20 @@ class KMeans(Estimator):
 		self.max_iter = max_iter
 		self.tol = tol
 		self.random_state = random_state
+		self.copy_x = copy_x
+		self.algorithm = algorithm
 
 	def fit(
 		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> Self:
 		"""Find the cluster centers, keeping the best of ``n_init`` runs."""
-		X = as_matrix(X)
+		X = as_matrix(X, copy=self.copy_x)
 		weights = as_nonnegative_weights(sample_weight, len(X))
 		given = self._check_parameters(X)
 
 		n_runs = self.n_init
 		if n_runs == "auto":
-			n_runs = 10 if isinstance(self.init, str) and self.init == "random" else 1
+			n_runs = 10 if callable(self.init) or _is_random(self.init) else 1
 		elif given is not None and n_runs > 1:
 			warnings.warn(
 				f"init gives the initial centers, so only 1 run is done instead of n_init={n_runs}",
@@ -61,13 +66,13 @@ class KMeans(Estimator):
 			)
 			n_runs = 1
 
-		threshold = self.tol * X.var(axis=0).mean()
-		rng = as_generator(self.random_state)
-		runs = []
-
-		for _ in range(n_runs):
-			centers = self._initial_centers(X, weights, rng) if given is None else given
-			runs.append(lloyd(X, weights, centers, self.max_iter, threshold))
+		# Distances are more accurate around the mean, and the caller's array is put back after.
+		mean = X.mean(axis=0)
+		X -= mean
+		try:
+			runs = self._run(X, weights, given if given is None else given - mean, n_runs)
+		finally:
+			X += mean
 
 		best = min(runs, key=lambda run: run.inertia)
 		n_found = len(np.unique(best.labels))
@@ -80,7 +85,7 @@ class KMeans(Estimator):
 				stacklevel=2,
 			)
 
-		self.cluster_centers_ = best.centers
+		self.cluster_centers_ = best.centers + mean
 		self.labels_ = best.labels
 		self.inertia_ = best.inertia
 		self.n_iter_ = best.n_iter
@@ -136,30 +141,93 @@ class KMeans(Estimator):
 
 		check_at_least(0, tol=self.tol)
 
+		if self.algorithm not in ("lloyd", "elkan"):
+			raise ValueError(f"algorithm must be 'lloyd' or 'elkan', got {self.algorithm!r}")
+
 		if len(X) < self.n_clusters:
 			raise ValueError(f"{len(X)} samples cannot form n_clusters={self.n_clusters} clusters")
+
+		if callable(self.init):
+			return None
 
 		if isinstance(self.init, str):
 			if self.init not in ("k-means++", "random"):
 				raise ValueError(
-					f"init must be 'k-means++', 'random' or an array, got {self.init!r}"
+					f"init must be 'k-means++', 'random', an array or a function, got {self.init!r}"
 				)
 
 			return None
 
-		centers = as_matrix(self.init).astype(X.dtype, copy=False)
-		if centers.shape != (self.n_clusters, X.shape[1]):
-			raise ValueError(
-				f"init has shape {centers.shape}, but {self.n_clusters} centers "
-				f"with {X.shape[1]} features are needed"
-			)
+		return _as_centers(self.init, self.n_clusters, X)
 
-		return centers
+	def _run(
+		self, X: np.ndarray, weights: np.ndarray, given: np.ndarray | None, n_runs: int
+	) -> list[Clustering]:
+		threshold = self.tol * X.var(axis=0).mean()
+		norms = squared_norms(X)
+		rng = as_generator(self.random_state)
+		state = np.random.RandomState(rng.integers(2**32)) if callable(self.init) else None
+		runs = []
 
-	def _initial_centers(
-		self, X: np.ndarray, weights: np.ndarray, rng: np.random.Generator
-	) -> np.ndarray:
-		if self.init == "random":
-			return X[rng.choice(len(X), self.n_clusters, replace=False, p=weights / weights.sum())]
+		for _ in range(n_runs):
+			if given is not None:
+				centers = given
+			elif callable(self.init):
+				drawn = self.init(X, self.n_clusters, random_state=state)
+				centers = _as_centers(np.asarray(drawn), self.n_clusters, X)
+			elif _is_random(self.init):
+				p = weights / weights.sum()
+				centers = X[rng.choice(len(X), self.n_clusters, replace=False, p=p)]
+			else:
+				centers = X[choose_indices(X, weights, self.n_clusters, rng, norms, None)]
 
-		return choose_centers(X, weights, self.n_clusters, rng)
+			runs.append(lloyd(X, weights, centers, self.max_iter, threshold))
+
+		return runs
+
+
+def k_means(
+	X: ArrayLike,
+	n_clusters: int,
+	*,
+	sample_weight: ArrayLike | None = None,
+	init: ArrayLike | Callable[..., ArrayLike] = "k-means++",
+	n_init: int | Literal["auto"] = "auto",
+	max_iter: int = 300,
+	tol: float = 0.0001,
+	random_state: Seed = None,
+	copy_x: bool = True,
+	algorithm: Literal["lloyd", "elkan"] = "lloyd",
+	return_n_iter: bool = False,
+) -> tuple[np.ndarray, np.ndarray, float] | tuple[np.ndarray, np.ndarray, float, int]:
+	"""Cluster centers, labels and inertia found by ``KMeans``, and its iterations if asked."""
+	model = KMeans(
+		n_clusters,
+		init=init,
+		n_init=n_init,
+		max_iter=max_iter,
+		tol=tol,
+		random_state=random_state,
+		copy_x=copy_x,
+		algorithm=algorithm,
+	).fit(X, sample_weight=sample_weight)
+
+	if return_n_iter:
+		return model.cluster_centers_, model.labels_, model.inertia_, model.n_iter_
+
+	return model.cluster_centers_, model.labels_, model.inertia_
+
+
+def _is_random(init: object) -> bool:
+	return isinstance(init, str) and init == "random"
+
+
+def _as_centers(values: ArrayLike, n_clusters: int, X: np.ndarray) -> np.ndarray:
+	centers = as_matrix(values).astype(X.dtype, copy=False)
+	if centers.shape != (n_clusters, X.shape[1]):
+		raise ValueError(
+			f"init has shape {centers.shape}, but {n_clusters} centers "
+			f"with {X.shape[1]} features are needed"
+		)
+
+	return centers
