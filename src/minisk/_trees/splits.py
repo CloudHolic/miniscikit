@@ -4,13 +4,14 @@ import numpy as np
 
 from minisk._trees.growth import NodeSummary, Split
 from minisk._trees.objectives import Objective
+from minisk._trees.structure import N_CATEGORIES
 
 MIN_GAP = 1e-7
 BATCH_SIZE = 2**20
 
 
 class SortedSplits:
-	"""Split search that tries the midpoint between every two neighboring values."""
+	"""Split search that tries every boundary between sorted values or ranked categories."""
 
 	def __init__(
 		self,
@@ -19,12 +20,14 @@ class SortedSplits:
 		objective: Objective,
 		min_samples_leaf: int,
 		min_weight_leaf: float,
+		n_categories: np.ndarray,
 	) -> None:
 		self.X = X
 		self.statistics = statistics
 		self.objective = objective
 		self.min_samples_leaf = min_samples_leaf
 		self.min_weight_leaf = min_weight_leaf
+		self.n_categories = n_categories
 		self.gap = X.dtype.type(MIN_GAP)
 
 	def summary(self, rows: np.ndarray) -> NodeSummary:
@@ -47,17 +50,73 @@ class SortedSplits:
 		if len(rows) < 2 * self.min_samples_leaf:
 			return None
 
+		categorical = self.n_categories[features] > 0
+		numeric = features[~categorical]
 		batch = max(1, BATCH_SIZE // (len(rows) * self.statistics.shape[1]))
 		found = [
-			self._best_of(rows, features[start : start + batch])
-			for start in range(0, len(features), batch)
+			self._best_numeric(rows, numeric[start : start + batch])
+			for start in range(0, len(numeric), batch)
 		]
-		gain, split = max(found, key=lambda pair: pair[0])
+		found += [self._best_categorical(rows, int(feature)) for feature in features[categorical]]
 
-		return split if gain > -np.inf else None
+		candidates = [candidate for candidate in found if candidate is not None]
+		if not candidates:
+			return None
 
-	def _best_of(self, rows: np.ndarray, features: np.ndarray) -> tuple[float, Split | None]:
-		values = self.X[np.ix_(rows, features)]
+		position = {int(feature): index for index, feature in enumerate(features)}
+		_, split = max(candidates, key=lambda pair: (pair[0], -position[pair[1].feature]))
+
+		return split
+
+	def _best_numeric(self, rows: np.ndarray, features: np.ndarray) -> tuple[float, Split] | None:
+		found = self._best_boundary(rows, self.X[np.ix_(rows, features)])
+		if found is None:
+			return None
+
+		gain, column, threshold, missing_go_to_left = found
+
+		return gain, self._split(rows, int(features[column]), threshold, missing_go_to_left)
+
+	def _best_categorical(self, rows: np.ndarray, feature: int) -> tuple[float, Split] | None:
+		n_categories = int(self.n_categories[feature])
+		values = self.X[rows, feature]
+		present = ~np.isnan(values)
+		codes = values[present].astype(np.intp)
+		stats = self.statistics[rows][present]
+		sums = np.stack([np.bincount(codes, column, n_categories) for column in stats.T], axis=1)
+		seen = np.bincount(codes, minlength=n_categories) > 0
+
+		# Categories absent from the node rank as if their mean were 0, which decides their side.
+		keys = np.zeros(n_categories)
+		keys[seen] = self.objective.mean(sums[seen])
+		order = np.argsort(keys, kind="stable")
+		ranked = order[seen[order]]
+		ranks = np.full(n_categories, np.nan)
+		ranks[ranked] = np.arange(len(ranked))
+
+		column = np.full(len(rows), np.nan)
+		column[present] = ranks[codes]
+
+		found = self._best_boundary(rows, column[:, np.newaxis])
+		if found is None:
+			return None
+
+		gain, _, threshold, missing_go_to_left = found
+		last = ranked[-1] if threshold == np.inf else ranked[int(threshold)]
+		position = np.empty(n_categories, dtype=np.intp)
+		position[order] = np.arange(n_categories)
+		categories = np.zeros(N_CATEGORIES, dtype=bool)
+		categories[:n_categories] = position <= position[last]
+
+		left = np.full(len(rows), missing_go_to_left)
+		left[present] = categories[codes]
+		split = Split(feature, -np.inf, missing_go_to_left, rows[left], rows[~left], categories)
+
+		return gain, split
+
+	def _best_boundary(
+		self, rows: np.ndarray, values: np.ndarray
+	) -> tuple[float, int, float, bool] | None:
 		order = np.argsort(values, axis=0, kind="stable")
 		values = np.take_along_axis(values, order, axis=0)
 		stats = self.statistics[rows][order]
@@ -101,7 +160,7 @@ class SortedSplits:
 		column, candidate = divmod(int(np.argmax(gains.T)), len(gains))
 		gain = float(gains[candidate, column])
 		if gain == -np.inf:
-			return gain, None
+			return None
 
 		kind, position = divmod(candidate, n_rows - 1)
 		if kind == 2:
@@ -115,7 +174,7 @@ class SortedSplits:
 			n_left = position + 1
 			missing_go_to_left = kind == 1 if has_missing[column] else n_left > n_rows - n_left
 
-		return gain, self._split(rows, int(features[column]), threshold, missing_go_to_left)
+		return gain, column, threshold, missing_go_to_left
 
 	def _gains(
 		self,

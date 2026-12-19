@@ -6,7 +6,7 @@ from typing import Protocol
 
 import numpy as np
 
-from minisk._trees.structure import Tree
+from minisk._trees.structure import N_CATEGORIES, Tree
 
 EPSILON = np.finfo(np.float64).eps
 
@@ -23,13 +23,14 @@ class NodeSummary:
 
 @dataclass(frozen=True)
 class Split:
-	"""Question ``x[feature] <= threshold`` with the rows it sends to each child."""
+	"""Question ``x[feature] <= threshold`` or ``categories[x[feature]]`` with each child's rows."""
 
 	feature: int
 	threshold: float
 	missing_go_to_left: bool
 	left: np.ndarray
 	right: np.ndarray
+	categories: np.ndarray | None = None
 
 
 class SplitSearch(Protocol):
@@ -67,6 +68,7 @@ class _Node:
 	left: int = -1
 	right: int = -1
 	missing_go_to_left: bool = False
+	split_kind: int = -1
 
 
 @dataclass(frozen=True)
@@ -88,8 +90,9 @@ def grow_greedy(
 	def consider(index: int, node_rows: np.ndarray) -> None:
 		plan = _plan(nodes[index], node_rows, search, rules, rng, total_weight)
 		if plan is not None:
-			# A leaf left unsplit once max_leaf_nodes is reached keeps this direction.
+			# A leaf left unsplit once max_leaf_nodes is reached keeps this direction and kind.
 			nodes[index].missing_go_to_left = plan.split.missing_go_to_left
+			nodes[index].split_kind = int(plan.split.categories is not None)
 			heapq.heappush(queue, (-plan.improvement, index, plan))
 
 	consider(0, rows)
@@ -161,6 +164,11 @@ def _as_tree(nodes: list[_Node], *, preorder: bool) -> Tree:
 
 	ordered = [nodes[index] for index in order]
 	splits = [node.split for node in ordered]
+	numeric = np.zeros(N_CATEGORIES, dtype=bool)
+	categories = [
+		numeric if split is None or split.categories is None else split.categories
+		for split in splits
+	]
 
 	return Tree(
 		[-1 if node.split is None else ids[node.left] for node in ordered],
@@ -169,6 +177,8 @@ def _as_tree(nodes: list[_Node], *, preorder: bool) -> Tree:
 		[-2.0 if split is None else split.threshold for split in splits],
 		np.stack([node.summary.value for node in ordered]),
 		missing_go_to_left=[node.missing_go_to_left for node in ordered],
+		split_kind=[node.split_kind for node in ordered],
+		categories_go_to_left=np.stack(categories),
 		impurity=[node.summary.impurity for node in ordered],
 		n_node_samples=[node.summary.count for node in ordered],
 		weighted_n_node_samples=[node.summary.weight for node in ordered],

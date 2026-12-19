@@ -14,6 +14,7 @@ from minisk._core.inputs import as_columns, as_matrix, as_nonnegative_weights
 from minisk._core.labels import as_class_codes
 from minisk._core.parameters import check_at_least, check_counts
 from minisk._core.random import Seed, as_generator
+from minisk._trees.categories import CategoryCodes
 from minisk._trees.growth import Rules, grow_greedy
 from minisk._trees.objectives import Entropy, Gini, Objective, Poisson, SquaredError
 from minisk._trees.splits import SortedSplits
@@ -26,6 +27,8 @@ class _DecisionTree(Estimator):
 	tree_: Tree
 	max_features_: int
 	n_outputs_: int
+	is_categorical_: np.ndarray | None
+	_category_codes: CategoryCodes | None
 
 	max_depth: int | None
 	min_samples_split: float
@@ -35,10 +38,11 @@ class _DecisionTree(Estimator):
 	random_state: Seed
 	max_leaf_nodes: int | None
 	min_impurity_decrease: float
+	categorical_features: ArrayLike | Literal["from_dtype"] | None
 
 	def apply(self, X: ArrayLike) -> np.ndarray:
 		"""Leaf that each sample reaches."""
-		X = self._as_new_samples(X, allow_nan=True)
+		X = self._as_tree_samples(X)
 
 		return self.tree_.apply(X)
 
@@ -73,20 +77,38 @@ class _DecisionTree(Estimator):
 		return importances / total if total > 0 else importances
 
 	def _grow(
-		self, X: np.ndarray, targets: np.ndarray, weights: np.ndarray, objective: Objective
+		self,
+		X: np.ndarray,
+		targets: np.ndarray,
+		weights: np.ndarray,
+		objective: Objective,
+		categorical: np.ndarray | None,
 	) -> None:
 		n_samples, n_features = X.shape
+		if categorical is not None and targets.shape[1] > 1:
+			raise ValueError("Categorical features are not supported with several outputs")
+
 		rules, leaf_size = self._rules(n_samples, n_features)
+		category_codes = None if categorical is None else CategoryCodes(X, categorical)
+		if category_codes is not None:
+			X = category_codes.encode(X)
 
 		statistics = objective.statistics(targets, weights)
 		leaf_weight = self.min_weight_fraction_leaf * weights.sum()
-		search = SortedSplits(X, statistics, objective, leaf_size, leaf_weight)
+		n_categories = (
+			np.zeros(n_features, dtype=np.intp)
+			if category_codes is None
+			else category_codes.n_categories
+		)
+		search = SortedSplits(X, statistics, objective, leaf_size, leaf_weight, n_categories)
 		rows = np.flatnonzero(weights)
 
 		self.tree_ = grow_greedy(search, rows, rules, as_generator(self.random_state))
 		self.max_features_ = rules.max_features
 		self.n_features_in_ = n_features
 		self.n_outputs_ = targets.shape[1]
+		self.is_categorical_ = categorical
+		self._category_codes = category_codes
 
 	def _rules(self, n_samples: int, n_features: int) -> tuple[Rules, int]:
 		if self.max_depth is not None:
@@ -119,9 +141,14 @@ class _DecisionTree(Estimator):
 		return rules, leaf_size
 
 	def _leaf_values(self, X: ArrayLike) -> np.ndarray:
-		X = self._as_new_samples(X, allow_nan=True)
+		X = self._as_tree_samples(X)
 
 		return self.tree_.predict(X)
+
+	def _as_tree_samples(self, X: ArrayLike) -> np.ndarray:
+		X = self._as_new_samples(X, allow_nan=True)
+
+		return X if self._category_codes is None else self._category_codes.encode(X)
 
 
 class DecisionTreeClassifier(Classifier, _DecisionTree):
@@ -143,6 +170,7 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 		max_leaf_nodes: int | None = None,
 		min_impurity_decrease: float = 0.0,
 		class_weight: ClassWeight = None,
+		categorical_features: ArrayLike | Literal["from_dtype"] | None = None,
 	) -> None:
 		self.criterion = criterion
 		self.max_depth = max_depth
@@ -154,6 +182,7 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 		self.max_leaf_nodes = max_leaf_nodes
 		self.min_impurity_decrease = min_impurity_decrease
 		self.class_weight = class_weight
+		self.categorical_features = categorical_features
 
 	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Grow the tree that splits the samples into groups of purer classes."""
@@ -170,8 +199,14 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 			raise ValueError("class_weight leaves no sample with a positive weight")
 
 		n_classes = np.array([len(output) for output in classes])
+		categorical = _as_categorical_mask(self.categorical_features, X.shape[1])
+		if categorical is not None and n_classes.max() > 2:
+			raise ValueError(
+				f"Categorical features need binary classification, got {n_classes.max()} classes"
+			)
+
 		objective = criteria[self.criterion](n_classes.tolist())
-		self._grow(X, codes, weights, objective)
+		self._grow(X, codes, weights, objective, categorical)
 
 		single = len(classes) == 1
 		self.classes_ = classes[0] if single else classes
@@ -211,6 +246,7 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 		random_state: Seed = None,
 		max_leaf_nodes: int | None = None,
 		min_impurity_decrease: float = 0.0,
+		categorical_features: ArrayLike | Literal["from_dtype"] | None = None,
 	) -> None:
 		self.criterion = criterion
 		self.max_depth = max_depth
@@ -221,6 +257,7 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 		self.random_state = random_state
 		self.max_leaf_nodes = max_leaf_nodes
 		self.min_impurity_decrease = min_impurity_decrease
+		self.categorical_features = categorical_features
 
 	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Grow the tree that splits the samples into groups of closer targets."""
@@ -243,7 +280,9 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 		if self.criterion == "poisson":
 			_check_poisson_targets(targets, weights)
 
-		self._grow(X, targets, weights, criteria[self.criterion](targets.shape[1]))
+		categorical = _as_categorical_mask(self.categorical_features, X.shape[1])
+		objective = criteria[self.criterion](targets.shape[1])
+		self._grow(X, targets, weights, objective, categorical)
 
 		return self
 
@@ -306,3 +345,46 @@ def _as_feature_count(value: MaxFeatures, n_features: int) -> int:
 		'max_features must be None, "sqrt", "log2", a positive integer or a fraction in (0, 1], '
 		f"got {value!r}"
 	)
+
+
+def _as_categorical_mask(
+	categorical_features: ArrayLike | Literal["from_dtype"] | None, n_features: int
+) -> np.ndarray | None:
+	if categorical_features is None:
+		return None
+	if isinstance(categorical_features, str):
+		# Arrays have no dtypes that mark a column as categorical.
+		if categorical_features == "from_dtype":
+			return None
+
+		raise ValueError(f'categorical_features must be "from_dtype", got {categorical_features!r}')
+
+	features = np.asarray(categorical_features)
+	if features.ndim == 0:
+		raise ValueError(
+			f"categorical_features must be a boolean mask or feature indices, got {features!r}"
+		)
+
+	features = features.ravel()
+	if features.size == 0:
+		return None
+
+	if features.dtype == np.bool_:
+		if features.shape != (n_features,):
+			raise ValueError(
+				f"A boolean categorical_features must have {n_features} values, got {features.size}"
+			)
+		mask = features
+	elif features.dtype.kind in "iu":
+		if ((features < 0) | (features >= n_features)).any():
+			raise ValueError(f"categorical_features indices must be in [0, {n_features - 1}]")
+		mask = np.zeros(n_features, dtype=bool)
+		mask[features] = True
+	elif features.dtype.kind == "U":
+		raise ValueError("categorical_features cannot name features of data without feature names")
+	else:
+		raise ValueError(
+			f"categorical_features must be a boolean mask or feature indices, got {features.dtype}"
+		)
+
+	return mask if mask.any() else None

@@ -24,6 +24,10 @@ class Objective(Protocol):
 		"""Prediction of one node, one row per output."""
 		...
 
+	def mean(self, sums: np.ndarray) -> np.ndarray:
+		"""Mean of the first target in each node, counting the last class as 1 and others as 0."""
+		...
+
 
 class _Classification:
 	def __init__(self, n_classes: list[int]) -> None:
@@ -43,6 +47,9 @@ class _Classification:
 			value[output, :n] = sums[start : start + n] / sums[0]
 
 		return value
+
+	def mean(self, sums: np.ndarray) -> np.ndarray:
+		return sums[..., -1] / sums[..., 0]
 
 	def _per_output(self, terms: np.ndarray) -> np.ndarray:
 		return np.add.reduceat(terms, self.starts, axis=-1).mean(axis=-1)
@@ -74,6 +81,9 @@ class _Regression:
 
 	def value(self, sums: np.ndarray) -> np.ndarray:
 		return (self._target_sums(sums) / sums[0])[:, np.newaxis]
+
+	def mean(self, sums: np.ndarray) -> np.ndarray:
+		return self._target_sums(sums)[..., 0] / sums[..., 0]
 
 	def _target_sums(self, sums: np.ndarray) -> np.ndarray:
 		return sums[..., 1 : 1 + self.n_outputs]

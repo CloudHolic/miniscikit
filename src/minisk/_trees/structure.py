@@ -5,7 +5,7 @@ from numpy.typing import ArrayLike
 
 from minisk._core.inputs import as_matrix
 
-N_CATEGORIES = 255
+N_CATEGORIES = 256
 
 
 class Tree:
@@ -186,8 +186,8 @@ def _as_split_kind(values: ArrayLike | None, leaf: np.ndarray) -> np.ndarray:
 		return np.where(leaf, -1, 0).astype(np.int8)
 
 	array = _as_integers(values, "split_kind", len(leaf))
-	if not np.isin(array, (0, 1)).all(where=~leaf) or (array[leaf] != -1).any():
-		raise ValueError("split_kind must be -1 at leaves and 0 or 1 at splits")
+	if not np.isin(array, (-1, 0, 1)).all() or (array[~leaf] == -1).any():
+		raise ValueError("split_kind must be 0 or 1 at splits, and -1, 0 or 1 at leaves")
 
 	return array.astype(np.int8)
 
