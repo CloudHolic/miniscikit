@@ -41,10 +41,10 @@ def cluster_means(
 		labels[np.argsort(-distances, kind="stable")[: len(empty)]] = empty
 		totals = np.bincount(labels, weights=weights, minlength=n_clusters)
 
-	membership = np.zeros((len(X), n_clusters))
-	membership[np.arange(len(X)), labels] = weights
+	weighted = X * weights[:, np.newaxis]
+	sums = [np.bincount(labels, weights=column, minlength=n_clusters) for column in weighted.T]
 	means = np.divide(
-		membership.T @ X,
+		np.stack(sums, axis=1),
 		totals[:, np.newaxis],
 		out=centers.astype(np.float64),
 		where=totals[:, np.newaxis] > 0,

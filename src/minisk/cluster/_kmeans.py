@@ -2,6 +2,7 @@
 
 import warnings
 from collections.abc import Callable
+from functools import partial
 from typing import Literal, Self
 
 import numpy as np
@@ -11,6 +12,7 @@ from minisk._core.estimator import Estimator
 from minisk._core.inputs import as_matrix, as_nonnegative_weights
 from minisk._core.parameters import check_at_least, check_counts
 from minisk._core.random import Seed, as_generator
+from minisk.cluster._elkan import ElkanSearch
 from minisk.cluster._kmeans_plusplus import choose_indices, squared_norms
 from minisk.cluster._lloyd import lloyd
 from minisk.cluster._steps import Clustering, assign
@@ -181,7 +183,8 @@ class KMeans(Estimator):
 			else:
 				centers = X[choose_indices(X, weights, self.n_clusters, rng, norms, None)]
 
-			runs.append(lloyd(X, weights, centers, self.max_iter, threshold))
+			nearest = ElkanSearch(X) if self.algorithm == "elkan" else partial(assign, X)
+			runs.append(lloyd(X, weights, centers, self.max_iter, threshold, nearest))
 
 		return runs
 
