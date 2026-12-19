@@ -47,6 +47,18 @@ def as_vector(values: ArrayLike, n_samples: int) -> np.ndarray:
 	return vector
 
 
+def as_feature_names(input_features: ArrayLike | None, n_features: int) -> np.ndarray:
+	"""Convert feature names to an object array, using ``x0``, ``x1``, ... if none are given."""
+	if input_features is None:
+		return np.array([f"x{i}" for i in range(n_features)], dtype=object)
+
+	names = np.asarray(input_features, dtype=object)
+	if names.shape != (n_features,):
+		raise ValueError(f"Expected {n_features} feature names, got {names.shape}")
+
+	return names
+
+
 def as_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray:
 	"""Convert sample weights to a vector, weighting every sample equally if there are none."""
 	if sample_weight is None:

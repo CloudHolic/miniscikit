@@ -9,8 +9,8 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.estimator import Estimator
-from minisk._core.inputs import as_matrix, as_nonnegative_weights
-from minisk._core.parameters import check_at_least, check_counts
+from minisk._core.inputs import as_feature_names, as_matrix, as_nonnegative_weights
+from minisk._core.parameters import check_at_least, check_counts, check_enough_samples
 from minisk._core.random import Seed, as_generator
 from minisk.cluster._elkan import ElkanSearch
 from minisk.cluster._kmeans_plusplus import choose_indices, squared_norms
@@ -127,11 +127,7 @@ class KMeans(Estimator):
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
 		"""Output feature names, which are ``kmeans0``, ``kmeans1``, ..."""
 		self._check_fitted()
-
-		if input_features is not None:
-			names = np.asarray(input_features, dtype=object)
-			if names.shape != (self.n_features_in_,):
-				raise ValueError(f"Expected {self.n_features_in_} feature names, got {names.shape}")
+		as_feature_names(input_features, self.n_features_in_)
 
 		return np.array([f"kmeans{i}" for i in range(len(self.cluster_centers_))], dtype=object)
 
@@ -142,12 +138,10 @@ class KMeans(Estimator):
 			check_counts(n_init=self.n_init)
 
 		check_at_least(0, tol=self.tol)
+		check_enough_samples(len(X), n_clusters=self.n_clusters)
 
 		if self.algorithm not in ("lloyd", "elkan"):
 			raise ValueError(f"algorithm must be 'lloyd' or 'elkan', got {self.algorithm!r}")
-
-		if len(X) < self.n_clusters:
-			raise ValueError(f"{len(X)} samples cannot form n_clusters={self.n_clusters} clusters")
 
 		if callable(self.init):
 			return None

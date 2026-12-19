@@ -6,7 +6,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.estimator import Estimator
-from minisk._core.inputs import as_matrix, as_weights
+from minisk._core.inputs import as_feature_names, as_matrix, as_weights
 from minisk.preprocessing._moments import Moments
 
 
@@ -74,14 +74,8 @@ class StandardScaler(Estimator):
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
 		"""Feature names, which are ``x0``, ``x1``, ... unless they are given."""
 		self._check_fitted()
-		if input_features is None:
-			return np.array([f"x{i}" for i in range(self.n_features_in_)], dtype=object)
 
-		names = np.asarray(input_features, dtype=object)
-		if names.shape != (self.n_features_in_,):
-			raise ValueError(f"Expected {self.n_features_in_} feature names, got {names.shape}")
-
-		return names
+		return as_feature_names(input_features, self.n_features_in_)
 
 	def _learn(self, moments: Moments) -> None:
 		weight = moments.weight

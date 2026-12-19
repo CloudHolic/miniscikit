@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.estimator import Estimator
-from minisk._core.inputs import as_matrix
+from minisk._core.inputs import as_feature_names, as_matrix
 from minisk._core.parameters import check_at_least, check_counts
 from minisk._core.random import Seed, as_generator
 from minisk._linalg.lanczos import partial_svd
@@ -127,11 +127,7 @@ class PCA(Estimator):
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
 		"""Output feature names, which are ``pca0``, ``pca1``, ..."""
 		self._check_fitted()
-
-		if input_features is not None:
-			names = np.asarray(input_features, dtype=object)
-			if names.shape != (self.n_features_in_,):
-				raise ValueError(f"Expected {self.n_features_in_} feature names, got {names.shape}")
+		as_feature_names(input_features, self.n_components_)
 
 		return np.array([f"pca{i}" for i in range(self.n_components_)], dtype=object)
 

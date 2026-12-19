@@ -4,7 +4,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.inputs import as_matrix, as_nonnegative_weights, as_vector
-from minisk._core.parameters import check_counts
+from minisk._core.parameters import check_counts, check_enough_samples
 from minisk._core.random import Seed, as_generator
 from minisk.metrics.pairwise import euclidean_distances
 
@@ -25,8 +25,7 @@ def kmeans_plusplus(
 
 	if n_local_trials is not None:
 		check_counts(n_local_trials=n_local_trials)
-	if len(X) < n_clusters:
-		raise ValueError(f"{len(X)} samples cannot form n_clusters={n_clusters} clusters")
+	check_enough_samples(len(X), n_clusters=n_clusters)
 
 	norms = squared_norms(X) if x_squared_norms is None else as_vector(x_squared_norms, len(X))
 
