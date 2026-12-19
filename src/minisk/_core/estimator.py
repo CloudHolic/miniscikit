@@ -6,7 +6,9 @@ from typing import Any, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk._core.inputs import as_matrix
+from minisk._core.inputs import as_columns, as_matrix, as_weights
+from minisk._core.labels import as_labels
+from minisk._core.scores import matches, r2
 from minisk.exceptions import NotFittedError
 
 
@@ -65,6 +67,45 @@ class Estimator:
 			raise ValueError(f"Expected {self.n_features_in_} features, got {samples.shape[1]}")
 
 		return samples
+
+
+class Classifier(Estimator):
+	"""An estimator that assigns each sample one of the classes seen in fitting."""
+
+	classes_: np.ndarray | list[np.ndarray]
+
+	def predict_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:
+		"""Probability of each class, as one array per output if there are several."""
+		raise NotImplementedError
+
+	def predict(self, X: ArrayLike) -> np.ndarray:
+		"""Most probable class of each sample, with one column per output if there are several."""
+		probabilities, classes = self.predict_proba(X), self.classes_
+		if isinstance(classes, list):
+			labels = [c[p.argmax(axis=1)] for c, p in zip(classes, probabilities, strict=True)]
+			return np.stack(labels, axis=1)
+
+		return classes[np.asarray(probabilities).argmax(axis=1)]
+
+	def score(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+		"""Weighted fraction of samples whose labels are all predicted correctly."""
+		correct = matches(as_labels(y), self.predict(X))
+
+		return float(np.average(correct, weights=as_weights(sample_weight, len(correct))))
+
+
+class Regressor(Estimator):
+	"""An estimator that predicts real-valued targets."""
+
+	def predict(self, X: ArrayLike) -> np.ndarray:
+		"""Predicted targets, with one column per output if there are several."""
+		raise NotImplementedError
+
+	def score(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+		"""Weighted coefficient of determination, averaged over the outputs."""
+		truth, predicted = as_columns(y), as_columns(self.predict(X))
+
+		return r2(truth, predicted, as_weights(sample_weight, len(truth)))
 
 
 def _parameters(estimator: Estimator) -> dict[str, inspect.Parameter]:

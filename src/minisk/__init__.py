@@ -9,6 +9,7 @@ from minisk import (
 	metrics,
 	model_selection,
 	preprocessing,
+	tree,
 )
 
 __all__ = [
@@ -20,4 +21,5 @@ __all__ = [
 	"metrics",
 	"model_selection",
 	"preprocessing",
+	"tree",
 ]

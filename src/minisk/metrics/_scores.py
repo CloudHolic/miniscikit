@@ -6,7 +6,8 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.inputs import as_columns, as_vector, as_weights
-from minisk._core.labels import as_labels, is_numeric
+from minisk._core.labels import as_labels
+from minisk._core.scores import check_same_shape, matches
 
 
 def accuracy_score(
@@ -17,13 +18,7 @@ def accuracy_score(
 	sample_weight: ArrayLike | None = None,
 ) -> float:
 	"""Fraction of correct samples, or their total weight if not ``normalize``."""
-	truth, predicted = as_labels(y_true), as_labels(y_pred)
-	_check_same_shape(truth, predicted)
-	if is_numeric(truth) != is_numeric(predicted):
-		raise ValueError("Cannot compare numeric labels with string labels")
-
-	matches = truth == predicted
-	correct = matches if matches.ndim == 1 else matches.all(axis=1)
+	correct = matches(as_labels(y_true), as_labels(y_pred))
 	weights = as_weights(sample_weight, len(correct))
 
 	return float(np.average(correct, weights=weights) if normalize else weights @ correct)
@@ -38,7 +33,7 @@ def mean_squared_error(
 ) -> float | np.ndarray:
 	"""Mean squared error averaged over the outputs."""
 	truth, predicted = as_columns(y_true), as_columns(y_pred)
-	_check_same_shape(truth, predicted)
+	check_same_shape(truth, predicted)
 
 	squares = (truth - predicted) ** 2
 	errors = np.average(squares, axis=0, weights=as_weights(sample_weight, len(squares)))
@@ -55,8 +50,3 @@ def mean_squared_error(
 		raise ValueError("Output weights need more than one output")
 
 	return float(np.average(errors, weights=as_vector(multioutput, len(errors))))
-
-
-def _check_same_shape(truth: np.ndarray, predicted: np.ndarray) -> None:
-	if truth.shape != predicted.shape:
-		raise ValueError(f"y_true has shape {truth.shape}, but y_pred has {predicted.shape}")

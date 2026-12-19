@@ -1,0 +1,308 @@
+"""Decision trees."""
+
+import math
+import warnings
+from collections.abc import Collection
+from typing import Literal, Self
+
+import numpy as np
+from numpy.typing import ArrayLike
+
+from minisk._core.class_weights import ClassWeight, class_sample_weights
+from minisk._core.estimator import Classifier, Estimator, Regressor
+from minisk._core.inputs import as_columns, as_matrix, as_nonnegative_weights
+from minisk._core.labels import as_class_codes
+from minisk._core.parameters import check_at_least, check_counts
+from minisk._core.random import Seed, as_generator
+from minisk._trees.growth import Rules, grow_greedy
+from minisk._trees.objectives import Entropy, Gini, Objective, Poisson, SquaredError
+from minisk._trees.splits import SortedSplits
+from minisk._trees.structure import Tree
+
+type MaxFeatures = int | float | Literal["sqrt", "log2"] | None
+
+
+class _DecisionTree(Estimator):
+	tree_: Tree
+	max_features_: int
+	n_outputs_: int
+
+	max_depth: int | None
+	min_samples_split: float
+	min_samples_leaf: float
+	min_weight_fraction_leaf: float
+	max_features: MaxFeatures
+	random_state: Seed
+	max_leaf_nodes: int | None
+	min_impurity_decrease: float
+
+	def apply(self, X: ArrayLike) -> np.ndarray:
+		"""Leaf that each sample reaches."""
+		X = self._as_new_samples(X, allow_nan=True)
+
+		return self.tree_.apply(X)
+
+	def get_depth(self) -> int:
+		"""Depth of the tree, 0 for single leaf."""
+		self._check_fitted()
+
+		return self.tree_.max_depth
+
+	def get_n_leaves(self) -> int:
+		"""Number of leaves of the tree."""
+		self._check_fitted()
+
+		return self.tree_.n_leaves
+
+	@property
+	def feature_importances_(self) -> np.ndarray:
+		"""Normalized impurity decrease from the splits on each feature."""
+		self._check_fitted()
+		tree = self.tree_
+		if tree.impurity is None or tree.weighted_n_node_samples is None:
+			raise ValueError("tree_ needs impurity and weighted_n_node_samples")
+
+		weighted = tree.weighted_n_node_samples * tree.impurity
+		split = tree.children_left != -1
+		left, right = tree.children_left[split], tree.children_right[split]
+		decrease = weighted[split] - weighted[left] - weighted[right]
+
+		importances = np.bincount(tree.feature[split], decrease, minlength=self.n_features_in_)
+		total = importances.sum()
+
+		return importances / total if total > 0 else importances
+
+	def _grow(
+		self, X: np.ndarray, targets: np.ndarray, weights: np.ndarray, objective: Objective
+	) -> None:
+		n_samples, n_features = X.shape
+		rules, leaf_size = self._rules(n_samples, n_features)
+
+		statistics = objective.statistics(targets, weights)
+		leaf_weight = self.min_weight_fraction_leaf * weights.sum()
+		search = SortedSplits(X, statistics, objective, leaf_size, leaf_weight)
+		rows = np.flatnonzero(weights)
+
+		self.tree_ = grow_greedy(search, rows, rules, as_generator(self.random_state))
+		self.max_features_ = rules.max_features
+		self.n_features_in_ = n_features
+		self.n_outputs_ = targets.shape[1]
+
+	def _rules(self, n_samples: int, n_features: int) -> tuple[Rules, int]:
+		if self.max_depth is not None:
+			check_counts(max_depth=self.max_depth)
+		if self.max_leaf_nodes is not None and not (
+			isinstance(self.max_leaf_nodes, int | np.integer) and self.max_leaf_nodes >= 2
+		):
+			raise ValueError(
+				f"max_leaf_nodes must be None or at least 2, got {self.max_leaf_nodes!r}"
+			)
+		if not 0 <= self.min_weight_fraction_leaf <= 0.5:
+			raise ValueError(
+				f"min_weight_fraction_leaf must be in [0, 0.5], got {self.min_weight_fraction_leaf}"
+			)
+
+		check_at_least(0, min_impurity_decrease=self.min_impurity_decrease)
+
+		split_size = _as_count(
+			"min_samples_split", self.min_samples_split, n_samples, 2, closed=True
+		)
+		leaf_size = _as_count("min_samples_leaf", self.min_samples_leaf, n_samples, 1, closed=False)
+		rules = Rules(
+			self.max_depth,
+			split_size,
+			_as_feature_count(self.max_features, n_features),
+			self.max_leaf_nodes,
+			self.min_impurity_decrease,
+		)
+
+		return rules, leaf_size
+
+	def _leaf_values(self, X: ArrayLike) -> np.ndarray:
+		X = self._as_new_samples(X, allow_nan=True)
+
+		return self.tree_.predict(X)
+
+
+class DecisionTreeClassifier(Classifier, _DecisionTree):
+	"""Decision Tree Classifier."""
+
+	classes_: np.ndarray | list[np.ndarray]
+	n_classes_: np.integer | np.ndarray
+
+	def __init__(
+		self,
+		*,
+		criterion: Literal["gini", "entropy", "log_loss"] = "gini",
+		max_depth: int | None = None,
+		min_samples_split: float = 2,
+		min_samples_leaf: float = 1,
+		min_weight_fraction_leaf: float = 0.0,
+		max_features: MaxFeatures = None,
+		random_state: Seed = None,
+		max_leaf_nodes: int | None = None,
+		min_impurity_decrease: float = 0.0,
+		class_weight: ClassWeight = None,
+	) -> None:
+		self.criterion = criterion
+		self.max_depth = max_depth
+		self.min_samples_split = min_samples_split
+		self.min_samples_leaf = min_samples_leaf
+		self.min_weight_fraction_leaf = min_weight_fraction_leaf
+		self.max_features = max_features
+		self.random_state = random_state
+		self.max_leaf_nodes = max_leaf_nodes
+		self.min_impurity_decrease = min_impurity_decrease
+		self.class_weight = class_weight
+
+	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+		"""Grow the tree that splits the samples into groups of purer classes."""
+		criteria = {"gini": Gini, "entropy": Entropy, "log_loss": Entropy}
+		_check_choice("criterion", self.criterion, criteria)
+
+		X = as_matrix(X, allow_nan=True)
+		classes, codes = as_class_codes(y)
+		_check_same_length(X, codes)
+
+		weights = as_nonnegative_weights(sample_weight, len(X))
+		weights = weights * class_sample_weights(self.class_weight, classes, codes)
+		if not weights.any():
+			raise ValueError("class_weight leaves no sample with a positive weight")
+
+		n_classes = np.array([len(output) for output in classes])
+		objective = criteria[self.criterion](n_classes.tolist())
+		self._grow(X, codes, weights, objective)
+
+		single = len(classes) == 1
+		self.classes_ = classes[0] if single else classes
+		self.n_classes_ = n_classes[0] if single else n_classes
+
+		return self
+
+	def predict_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:
+		"""Class proportions of the leaf each sample reaches, 1 array per output if several."""
+		values = self._leaf_values(X)
+		if isinstance(self.classes_, list):
+			return [values[:, output, : len(c)] for output, c in enumerate(self.classes_)]
+
+		return values[:, 0, : len(self.classes_)]
+
+	def predict_log_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:
+		"""Log of class proportions given by ``predict_proba``."""
+		probabilities = self.predict_proba(X)
+		if isinstance(probabilities, list):
+			return [np.log(output) for output in probabilities]
+
+		return np.log(probabilities)
+
+
+class DecisionTreeRegressor(Regressor, _DecisionTree):
+	"""Decision Tree Regressor."""
+
+	def __init__(
+		self,
+		*,
+		criterion: Literal["squared_error", "friedman_mse", "poisson"] = "squared_error",
+		max_depth: int | None = None,
+		min_samples_split: float = 2,
+		min_samples_leaf: float = 1,
+		min_weight_fraction_leaf: float = 0.0,
+		max_features: MaxFeatures = None,
+		random_state: Seed = None,
+		max_leaf_nodes: int | None = None,
+		min_impurity_decrease: float = 0.0,
+	) -> None:
+		self.criterion = criterion
+		self.max_depth = max_depth
+		self.min_samples_split = min_samples_split
+		self.min_samples_leaf = min_samples_leaf
+		self.min_weight_fraction_leaf = min_weight_fraction_leaf
+		self.max_features = max_features
+		self.random_state = random_state
+		self.max_leaf_nodes = max_leaf_nodes
+		self.min_impurity_decrease = min_impurity_decrease
+
+	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+		"""Grow the tree that splits the samples into groups of closer targets."""
+		criteria = {"squared_error": SquaredError, "friedman_mse": SquaredError, "poisson": Poisson}
+		_check_choice("criterion", self.criterion, criteria)
+
+		if self.criterion == "friedman_mse":
+			warnings.warn(
+				'criterion="friedman_mse" is deprecated since it grows the same trees as '
+				'"squared_error", which should be used instead',
+				FutureWarning,
+				stacklevel=2,
+			)
+
+		X = as_matrix(X, allow_nan=True)
+		targets = as_columns(y).astype(np.float64)
+		_check_same_length(X, targets)
+		weights = as_nonnegative_weights(sample_weight, len(X))
+
+		if self.criterion == "poisson":
+			_check_poisson_targets(targets, weights)
+
+		self._grow(X, targets, weights, criteria[self.criterion](targets.shape[1]))
+
+		return self
+
+	def predict(self, X: ArrayLike) -> np.ndarray:
+		"""Mean target of the leaf each sample reaches, with 1 column per output if several."""
+		values = self._leaf_values(X)[:, :, 0]
+
+		return values[:, 0] if self.n_outputs_ == 1 else values
+
+
+def _check_choice(name: str, value: object, choices: Collection[str]) -> None:
+	if value not in choices:
+		raise ValueError(f"{name} must be one of {', '.join(map(repr, choices))}, got {value!r}")
+
+
+def _check_poisson_targets(targets: np.ndarray, weights: np.ndarray) -> None:
+	if (targets < 0).any():
+		raise ValueError("Poisson regression needs non-negative targets")
+	if (weights @ targets <= 0).any():
+		raise ValueError("Poisson regression needs targets with a positive weighted sum")
+
+
+def _check_same_length(X: np.ndarray, targets: np.ndarray) -> None:
+	if len(targets) != len(X):
+		raise ValueError(f"y has {len(targets)} samples, but X has {len(X)}")
+
+
+def _as_count(name: str, value: float, n_samples: int, minimum: int, *, closed: bool) -> int:
+	"""Count given as is or as a fraction of ``n_samples``, in (0, 1] if ``closed``."""
+	if isinstance(value, int | np.integer):
+		if value >= minimum:
+			return int(value)
+	elif (
+		isinstance(value, float | np.floating)
+		and value > 0
+		and (value <= 1 if closed else value < 1)
+	):
+		return max(minimum, math.ceil(value * n_samples))
+
+	fraction = "(0, 1]" if closed else "(0, 1)"
+	raise ValueError(
+		f"{name} must be an integer of at least {minimum} or in {fraction}, got {value!r}"
+	)
+
+
+def _as_feature_count(value: MaxFeatures, n_features: int) -> int:
+	if value is None:
+		return n_features
+	if value == "sqrt":
+		return max(1, math.isqrt(n_features))
+	if value == "log2":
+		return max(1, int(math.log2(n_features)))
+	if isinstance(value, int | np.integer):
+		if value >= 1:
+			return int(value)
+	elif isinstance(value, float | np.floating) and 0 < value <= 1:
+		return max(1, int(value * n_features))
+
+	raise ValueError(
+		'max_features must be None, "sqrt", "log2", a positive integer or a fraction in (0, 1], '
+		f"got {value!r}"
+	)

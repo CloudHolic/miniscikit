@@ -1,0 +1,188 @@
+"""Growth of a tree by splitting the leaf with the largest gain first."""
+
+import heapq
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+
+from minisk._trees.structure import Tree
+
+EPSILON = np.finfo(np.float64).eps
+
+
+@dataclass(frozen=True)
+class NodeSummary:
+	"""Prediction and impurity of a node with the total weight and number of its samples."""
+
+	value: np.ndarray
+	impurity: float
+	weight: float
+	count: int
+
+
+@dataclass(frozen=True)
+class Split:
+	"""Question ``x[feature] <= threshold`` with the rows it sends to each child."""
+
+	feature: int
+	threshold: float
+	missing_go_to_left: bool
+	left: np.ndarray
+	right: np.ndarray
+
+
+class SplitSearch(Protocol):
+	"""Finder of the best split of the samples given by row numbers."""
+
+	def summary(self, rows: np.ndarray) -> NodeSummary:
+		"""Summary of the node holding ``rows``."""
+		...
+
+	def varying(self, rows: np.ndarray) -> np.ndarray:
+		"""Whether each feature takes more than one value in ``rows``, NaN included."""
+		...
+
+	def best(self, rows: np.ndarray, features: np.ndarray) -> Split | None:
+		"""Split with the largest gain on one of ``features``, the first of them on ties."""
+		...
+
+
+@dataclass(frozen=True)
+class Rules:
+	"""Limits on which nodes are split."""
+
+	max_depth: int | None
+	min_samples_split: int
+	max_features: int
+	max_leaf_nodes: int | None
+	min_impurity_decrease: float
+
+
+@dataclass
+class _Node:
+	summary: NodeSummary
+	depth: int
+	split: Split | None = None
+	left: int = -1
+	right: int = -1
+	missing_go_to_left: bool = False
+
+
+@dataclass(frozen=True)
+class _Plan:
+	split: Split
+	left: NodeSummary
+	right: NodeSummary
+	improvement: float
+
+
+def grow_greedy(
+	search: SplitSearch, rows: np.ndarray, rules: Rules, rng: np.random.Generator
+) -> Tree:
+	"""Tree of ``rows`` grown by splitting the leaf with the largest gain until none can be."""
+	nodes = [_Node(search.summary(rows), 0)]
+	total_weight = nodes[0].summary.weight
+	queue: list[tuple[float, int, _Plan]] = []
+
+	def consider(index: int, node_rows: np.ndarray) -> None:
+		plan = _plan(nodes[index], node_rows, search, rules, rng, total_weight)
+		if plan is not None:
+			# A leaf left unsplit once max_leaf_nodes is reached keeps this direction.
+			nodes[index].missing_go_to_left = plan.split.missing_go_to_left
+			heapq.heappush(queue, (-plan.improvement, index, plan))
+
+	consider(0, rows)
+	n_leaves = 1
+
+	while queue and (rules.max_leaf_nodes is None or n_leaves < rules.max_leaf_nodes):
+		_, index, plan = heapq.heappop(queue)
+		parent = nodes[index]
+		parent.split, parent.left, parent.right = plan.split, len(nodes), len(nodes) + 1
+
+		for child_rows, summary in ((plan.split.left, plan.left), (plan.split.right, plan.right)):
+			nodes.append(_Node(summary, parent.depth + 1))
+			consider(len(nodes) - 1, child_rows)
+
+		n_leaves += 1
+
+	return _as_tree(nodes, preorder=rules.max_leaf_nodes is None)
+
+
+def _plan(
+	node: _Node,
+	rows: np.ndarray,
+	search: SplitSearch,
+	rules: Rules,
+	rng: np.random.Generator,
+	total_weight: float,
+) -> _Plan | None:
+	summary = node.summary
+	if (
+		(rules.max_depth is not None and node.depth >= rules.max_depth)
+		or summary.count < rules.min_samples_split
+		or summary.impurity <= EPSILON
+	):
+		return None
+
+	features = _visit(search.varying(rows), rules.max_features, rng)
+	split = search.best(rows, features) if len(features) else None
+	if split is None:
+		return None
+
+	left, right = search.summary(split.left), search.summary(split.right)
+	decrease = (
+		summary.weight * summary.impurity
+		- left.weight * left.impurity
+		- right.weight * right.impurity
+	)
+	improvement = decrease / total_weight
+	if improvement + EPSILON < rules.min_impurity_decrease:
+		return None
+
+	return _Plan(split, left, right, improvement)
+
+
+def _visit(varying: np.ndarray, max_features: int, rng: np.random.Generator) -> np.ndarray:
+	"""Features to search in random order, up to ``max_features`` of them counting fixed ones."""
+	order = rng.permutation(len(varying))
+	found = varying[order]
+
+	# Fixed features count only while some visited one varies, so a varying one is always reached.
+	n_visited = max_features if found[:max_features].any() else int(np.argmax(found)) + 1
+
+	return order[:n_visited][found[:n_visited]]
+
+
+def _as_tree(nodes: list[_Node], *, preorder: bool) -> Tree:
+	order = _preorder(nodes) if preorder else list(range(len(nodes)))
+	ids = np.empty(len(nodes), dtype=np.int64)
+	ids[order] = np.arange(len(nodes))
+
+	ordered = [nodes[index] for index in order]
+	splits = [node.split for node in ordered]
+
+	return Tree(
+		[-1 if node.split is None else ids[node.left] for node in ordered],
+		[-1 if node.split is None else ids[node.right] for node in ordered],
+		[-2 if split is None else split.feature for split in splits],
+		[-2.0 if split is None else split.threshold for split in splits],
+		np.stack([node.summary.value for node in ordered]),
+		missing_go_to_left=[node.missing_go_to_left for node in ordered],
+		impurity=[node.summary.impurity for node in ordered],
+		n_node_samples=[node.summary.count for node in ordered],
+		weighted_n_node_samples=[node.summary.weight for node in ordered],
+	)
+
+
+def _preorder(nodes: list[_Node]) -> list[int]:
+	order, stack = [], [0]
+
+	while stack:
+		index = stack.pop()
+		order.append(index)
+
+		if nodes[index].split is not None:
+			stack += [nodes[index].right, nodes[index].left]
+
+	return order
