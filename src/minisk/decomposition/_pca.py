@@ -127,7 +127,7 @@ class PCA(Estimator):
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
 		"""Output feature names, which are ``pca0``, ``pca1``, ..."""
 		self._check_fitted()
-		as_feature_names(input_features, self.n_components_)
+		as_feature_names(input_features, self.n_features_in_)
 
 		return np.array([f"pca{i}" for i in range(self.n_components_)], dtype=object)
 
