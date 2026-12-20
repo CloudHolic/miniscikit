@@ -38,6 +38,7 @@ class _DecisionTree(Estimator):
 	random_state: Seed
 	max_leaf_nodes: int | None
 	min_impurity_decrease: float
+	monotonic_cst: ArrayLike | None
 	categorical_features: ArrayLike | Literal["from_dtype"] | None
 
 	def apply(self, X: ArrayLike) -> np.ndarray:
@@ -85,8 +86,15 @@ class _DecisionTree(Estimator):
 		categorical: np.ndarray | None,
 	) -> None:
 		n_samples, n_features = X.shape
+
 		if categorical is not None and targets.shape[1] > 1:
 			raise ValueError("Categorical features are not supported with several outputs")
+		if self.monotonic_cst is not None and targets.shape[1] > 1:
+			raise ValueError("Monotonic constraints are not supported with several outputs")
+
+		directions = _as_directions(self.monotonic_cst, n_features)
+		if categorical is not None and directions[categorical].any():
+			raise ValueError("Categorical features cannot have monotonic constraints")
 
 		rules, leaf_size = self._rules(n_samples, n_features)
 		category_codes = None if categorical is None else CategoryCodes(X, categorical)
@@ -100,7 +108,9 @@ class _DecisionTree(Estimator):
 			if category_codes is None
 			else category_codes.n_categories
 		)
-		search = SortedSplits(X, statistics, objective, leaf_size, leaf_weight, n_categories)
+		search = SortedSplits(
+			X, statistics, objective, leaf_size, leaf_weight, n_categories, directions
+		)
 		rows = np.flatnonzero(weights)
 
 		self.tree_ = grow_greedy(search, rows, rules, as_generator(self.random_state))
@@ -170,6 +180,7 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 		max_leaf_nodes: int | None = None,
 		min_impurity_decrease: float = 0.0,
 		class_weight: ClassWeight = None,
+		monotonic_cst: ArrayLike | None = None,
 		categorical_features: ArrayLike | Literal["from_dtype"] | None = None,
 	) -> None:
 		self.criterion = criterion
@@ -182,6 +193,7 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 		self.max_leaf_nodes = max_leaf_nodes
 		self.min_impurity_decrease = min_impurity_decrease
 		self.class_weight = class_weight
+		self.monotonic_cst = monotonic_cst
 		self.categorical_features = categorical_features
 
 	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
@@ -203,6 +215,10 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 		if categorical is not None and n_classes.max() > 2:
 			raise ValueError(
 				f"Categorical features need binary classification, got {n_classes.max()} classes"
+			)
+		if self.monotonic_cst is not None and n_classes.max() > 2:
+			raise ValueError(
+				f"Monotonic constraints need binary classification, got {n_classes.max()} classes"
 			)
 
 		objective = criteria[self.criterion](n_classes.tolist())
@@ -246,6 +262,7 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 		random_state: Seed = None,
 		max_leaf_nodes: int | None = None,
 		min_impurity_decrease: float = 0.0,
+		monotonic_cst: ArrayLike | None = None,
 		categorical_features: ArrayLike | Literal["from_dtype"] | None = None,
 	) -> None:
 		self.criterion = criterion
@@ -257,6 +274,7 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 		self.random_state = random_state
 		self.max_leaf_nodes = max_leaf_nodes
 		self.min_impurity_decrease = min_impurity_decrease
+		self.monotonic_cst = monotonic_cst
 		self.categorical_features = categorical_features
 
 	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
@@ -326,6 +344,22 @@ def _as_count(name: str, value: float, n_samples: int, minimum: int, *, closed: 
 	raise ValueError(
 		f"{name} must be an integer of at least {minimum} or in {fraction}, got {value!r}"
 	)
+
+
+def _as_directions(monotonic_cst: ArrayLike | None, n_features: int) -> np.ndarray:
+	if monotonic_cst is None:
+		return np.zeros(n_features, dtype=np.intp)
+
+	directions = np.asarray(monotonic_cst)
+	if directions.shape != (n_features,):
+		raise ValueError(
+			f"monotonic_cst must have one value per feature ({n_features}), "
+			f"got shape {directions.shape}"
+		)
+	if not np.isin(directions, (-1, 0, 1)).all():
+		raise ValueError(f"monotonic_cst must hold only -1, 0 and 1, got {directions}")
+
+	return directions.astype(np.intp)
 
 
 def _as_feature_count(value: MaxFeatures, n_features: int) -> int:

@@ -6,6 +6,7 @@ from typing import Protocol
 
 import numpy as np
 
+from minisk._trees.monotonic import Bounds
 from minisk._trees.structure import N_CATEGORIES, Tree
 
 EPSILON = np.finfo(np.float64).eps
@@ -30,13 +31,14 @@ class Split:
 	missing_go_to_left: bool
 	left: np.ndarray
 	right: np.ndarray
+	bounds: tuple[Bounds, Bounds]
 	categories: np.ndarray | None = None
 
 
 class SplitSearch(Protocol):
 	"""Finder of the best split of the samples given by row numbers."""
 
-	def summary(self, rows: np.ndarray) -> NodeSummary:
+	def summary(self, rows: np.ndarray, bounds: Bounds) -> NodeSummary:
 		"""Summary of the node holding ``rows``."""
 		...
 
@@ -44,7 +46,7 @@ class SplitSearch(Protocol):
 		"""Whether each feature takes more than one value in ``rows``, NaN included."""
 		...
 
-	def best(self, rows: np.ndarray, features: np.ndarray) -> Split | None:
+	def best(self, rows: np.ndarray, features: np.ndarray, bounds: Bounds) -> Split | None:
 		"""Split with the largest gain on one of ``features``, the first of them on ties."""
 		...
 
@@ -64,6 +66,7 @@ class Rules:
 class _Node:
 	summary: NodeSummary
 	depth: int
+	bounds: Bounds
 	split: Split | None = None
 	left: int = -1
 	right: int = -1
@@ -83,7 +86,8 @@ def grow_greedy(
 	search: SplitSearch, rows: np.ndarray, rules: Rules, rng: np.random.Generator
 ) -> Tree:
 	"""Tree of ``rows`` grown by splitting the leaf with the largest gain until none can be."""
-	nodes = [_Node(search.summary(rows), 0)]
+	unbounded = Bounds()
+	nodes = [_Node(search.summary(rows, unbounded), 0, unbounded)]
 	total_weight = nodes[0].summary.weight
 	queue: list[tuple[float, int, _Plan]] = []
 
@@ -103,8 +107,14 @@ def grow_greedy(
 		parent = nodes[index]
 		parent.split, parent.left, parent.right = plan.split, len(nodes), len(nodes) + 1
 
-		for child_rows, summary in ((plan.split.left, plan.left), (plan.split.right, plan.right)):
-			nodes.append(_Node(summary, parent.depth + 1))
+		children = zip(
+			(plan.split.left, plan.split.right),
+			(plan.left, plan.right),
+			plan.split.bounds,
+			strict=True,
+		)
+		for child_rows, summary, bounds in children:
+			nodes.append(_Node(summary, parent.depth + 1, bounds))
 			consider(len(nodes) - 1, child_rows)
 
 		n_leaves += 1
@@ -129,11 +139,13 @@ def _plan(
 		return None
 
 	features = _visit(search.varying(rows), rules.max_features, rng)
-	split = search.best(rows, features) if len(features) else None
+	split = search.best(rows, features, node.bounds) if len(features) else None
 	if split is None:
 		return None
 
-	left, right = search.summary(split.left), search.summary(split.right)
+	left = search.summary(split.left, split.bounds[0])
+	right = search.summary(split.right, split.bounds[1])
+
 	decrease = (
 		summary.weight * summary.impurity
 		- left.weight * left.impurity

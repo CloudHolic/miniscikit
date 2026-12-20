@@ -28,6 +28,10 @@ class Objective(Protocol):
 		"""Mean of the first target in each node, counting the last class as 1 and others as 0."""
 		...
 
+	def clip(self, value: np.ndarray, lower: float, upper: float) -> np.ndarray:
+		"""Prediction ``value`` of one node with its mean kept within ``[lower, upper]``."""
+		...
+
 
 class _Classification:
 	def __init__(self, n_classes: list[int]) -> None:
@@ -50,6 +54,17 @@ class _Classification:
 
 	def mean(self, sums: np.ndarray) -> np.ndarray:
 		return sums[..., -1] / sums[..., 0]
+
+	def clip(self, value: np.ndarray, lower: float, upper: float) -> np.ndarray:
+		positive = value[0, -1]
+		if lower <= positive <= upper:
+			return value
+
+		clipped = value.copy()
+		clipped[0, -1] = min(max(positive, lower), upper)
+		clipped[0, :-1] = 1 - clipped[0, -1]
+
+		return clipped
 
 	def _per_output(self, terms: np.ndarray) -> np.ndarray:
 		return np.add.reduceat(terms, self.starts, axis=-1).mean(axis=-1)
@@ -84,6 +99,9 @@ class _Regression:
 
 	def mean(self, sums: np.ndarray) -> np.ndarray:
 		return self._target_sums(sums)[..., 0] / sums[..., 0]
+
+	def clip(self, value: np.ndarray, lower: float, upper: float) -> np.ndarray:
+		return np.clip(value, lower, upper)
 
 	def _target_sums(self, sums: np.ndarray) -> np.ndarray:
 		return sums[..., 1 : 1 + self.n_outputs]
