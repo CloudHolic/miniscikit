@@ -15,8 +15,9 @@ from minisk._core.labels import as_class_codes
 from minisk._core.parameters import check_at_least, check_counts
 from minisk._core.random import Seed, as_generator
 from minisk._trees.absolute import AbsoluteMeasure
+from minisk._trees.candidates import TreeSplitRules
 from minisk._trees.categories import CategoryCodes
-from minisk._trees.growth import Rules, grow_greedy
+from minisk._trees.growth import TreeGrowthRules, grow_greedy
 from minisk._trees.measures import Measure
 from minisk._trees.objectives import Entropy, Gini, Poisson, SquaredError
 from minisk._trees.pruning import prune, pruning_path
@@ -131,12 +132,15 @@ class _DecisionTree(Estimator):
 			else category_codes.n_categories
 		)
 		rng = as_generator(self.random_state)
+		split_rules = TreeSplitRules()
 		search = (
-			SortedSplits(X, measure, leaf_size, leaf_weight, n_categories, directions)
+			SortedSplits(X, measure, split_rules, leaf_size, leaf_weight, n_categories, directions)
 			if self.splitter == "best"
-			else RandomSplits(X, measure, leaf_size, leaf_weight, n_categories, directions, rng)
+			else RandomSplits(
+				X, measure, split_rules, leaf_size, leaf_weight, n_categories, directions, rng
+			)
 		)
-		tree = grow_greedy(search, np.flatnonzero(weights), rules, rng)
+		tree, _ = grow_greedy(search, np.flatnonzero(weights), rules, rng)
 
 		self.tree_ = prune(tree, self.ccp_alpha) if self.ccp_alpha > 0 else tree
 		self.max_features_ = rules.max_features
@@ -145,7 +149,7 @@ class _DecisionTree(Estimator):
 		self.is_categorical_ = categorical
 		self._category_codes = category_codes
 
-	def _rules(self, n_samples: int, n_features: int) -> tuple[Rules, int]:
+	def _rules(self, n_samples: int, n_features: int) -> tuple[TreeGrowthRules, int]:
 		if self.max_depth is not None:
 			check_counts(max_depth=self.max_depth)
 		if self.max_leaf_nodes is not None and not (
@@ -167,7 +171,7 @@ class _DecisionTree(Estimator):
 			"min_samples_split", self.min_samples_split, n_samples, 2, closed=True
 		)
 		leaf_size = _as_count("min_samples_leaf", self.min_samples_leaf, n_samples, 1, closed=False)
-		rules = Rules(
+		rules = TreeGrowthRules(
 			self.max_depth,
 			split_size,
 			_as_feature_count(self.max_features, n_features),

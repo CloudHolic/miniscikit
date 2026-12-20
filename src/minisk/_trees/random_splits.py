@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from minisk._trees.candidates import CandidateSplits
+from minisk._trees.candidates import CandidateSplits, SplitRules
 from minisk._trees.growth import Split
 from minisk._trees.measures import Measure
 from minisk._trees.monotonic import Bounds
@@ -18,13 +18,16 @@ class RandomSplits(CandidateSplits):
 		self,
 		X: np.ndarray,
 		measure: Measure,
+		rules: SplitRules,
 		min_samples_leaf: int,
 		min_weight_leaf: float,
 		n_categories: np.ndarray,
 		directions: np.ndarray,
 		rng: np.random.Generator,
 	) -> None:
-		super().__init__(X, measure, min_samples_leaf, min_weight_leaf, n_categories, directions)
+		super().__init__(
+			X, measure, rules, min_samples_leaf, min_weight_leaf, n_categories, directions
+		)
 		self.rng = rng
 
 	def best(self, rows: np.ndarray, features: np.ndarray, bounds: Bounds) -> Split | None:
@@ -53,9 +56,10 @@ class RandomSplits(CandidateSplits):
 			return None
 
 		threshold, missing_go_to_left, left, categories = drawn[chosen]
+		feature, score = int(features[chosen]), float(gains[chosen])
 
 		return self._split(
-			int(features[chosen]), threshold, missing_go_to_left, rows, left, bounds, categories
+			feature, threshold, missing_go_to_left, rows, left, bounds, score, categories
 		)
 
 	def _draw_numeric(self, rows: np.ndarray, feature: int) -> _Candidate:
@@ -72,7 +76,8 @@ class RandomSplits(CandidateSplits):
 			missing_go_to_left = bool(self.rng.integers(2))
 			left[missing] = missing_go_to_left
 		else:
-			missing_go_to_left = 2 * int(left.sum()) > len(rows)
+			n_left = int(left.sum())
+			missing_go_to_left = self.rules.missing_go_to_left(feature, n_left, len(rows) - n_left)
 
 		return threshold, missing_go_to_left, left, None
 
@@ -93,6 +98,11 @@ class RandomSplits(CandidateSplits):
 
 		categories = np.zeros(N_CATEGORIES, dtype=bool)
 		categories[:n_categories] = sides[:-1]
-		missing_go_to_left = bool(sides[-1]) if missing.any() else 2 * int(left.sum()) > len(rows)
+		n_left = int(left.sum())
+		missing_go_to_left = (
+			bool(sides[-1])
+			if missing.any()
+			else self.rules.missing_go_to_left(feature, n_left, len(rows) - n_left)
+		)
 
 		return -np.inf, missing_go_to_left, left, categories

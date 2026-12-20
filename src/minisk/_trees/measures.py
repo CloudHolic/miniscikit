@@ -31,10 +31,10 @@ class Measure(Protocol):
 		"""Total weight of each side."""
 		...
 
-	def score(self, sides: np.ndarray) -> np.ndarray:
+	def score(self, sides: np.ndarray, bounds: Bounds) -> np.ndarray:
 		"""Score of each side, so that a split gains the children's scores less the parent's."""
 		...
 
-	def center(self, sides: np.ndarray) -> np.ndarray:
-		"""Prediction of the first target for each side, before any bounds."""
+	def center(self, sides: np.ndarray, bounds: Bounds) -> np.ndarray:
+		"""Prediction of the first target for each side."""
 		...

@@ -20,8 +20,9 @@ class SumMeasure:
 		sums = self.statistics[rows].sum(axis=0)
 		value = self.objective.clip(self.objective.value(sums), bounds.lower, bounds.upper)
 		impurity = float(self.objective.impurity(sums))
+		score = float(self.objective.score(sums, bounds))
 
-		return NodeSummary(value, impurity, float(sums[0]), len(rows))
+		return NodeSummary(value, impurity, score, float(sums[0]), len(rows))
 
 	def sides(self, rows: np.ndarray, members: np.ndarray) -> np.ndarray:
 		"""Side of the ``rows`` in each column of the boolean ``members``, one row per column."""
@@ -52,10 +53,10 @@ class SumMeasure:
 		"""Total weight of each side."""
 		return sides[..., 0]
 
-	def score(self, sides: np.ndarray) -> np.ndarray:
+	def score(self, sides: np.ndarray, bounds: Bounds) -> np.ndarray:
 		"""Score of each side, so that a split gains the children's scores less the parent's."""
-		return self.objective.score(sides)
+		return self.objective.score(sides, bounds)
 
-	def center(self, sides: np.ndarray) -> np.ndarray:
-		"""Prediction of the first target for each side, before any bounds."""
-		return self.objective.mean(sides)
+	def center(self, sides: np.ndarray, bounds: Bounds) -> np.ndarray:
+		"""Prediction of the first target for each side."""
+		return self.objective.mean(sides, bounds)

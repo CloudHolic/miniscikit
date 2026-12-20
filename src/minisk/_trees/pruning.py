@@ -15,8 +15,40 @@ def pruning_path(tree: Tree) -> tuple[np.ndarray, np.ndarray]:
 def prune(tree: Tree, alpha: float) -> Tree:
 	"""Subtree left once every subtree whose effective alpha is at most ``alpha`` is pruned."""
 	_, _, pruned = _weakest_links(tree, alpha)
+	collapsed, _ = collapse(tree, pruned, depth_first=True)
 
-	return _without_below(tree, pruned)
+	return collapsed
+
+
+def collapse(tree: Tree, nodes: np.ndarray, *, depth_first: bool) -> tuple[Tree, np.ndarray]:
+	"""Copy of ``tree`` with the masked ``nodes`` as leaves, and the old numbers of its nodes."""
+	leaf = (tree.children_left == -1) | nodes
+	left = np.where(leaf, -1, tree.children_left)
+	right = np.where(leaf, -1, tree.children_right)
+	kept = preorder(left, right) if depth_first else np.sort(preorder(left, right))
+
+	ids = np.empty(tree.node_count, dtype=np.int64)
+	ids[kept] = np.arange(len(kept))
+	leaf = leaf[kept]
+
+	def taken(values: np.ndarray | None) -> np.ndarray | None:
+		return None if values is None else values[kept]
+
+	collapsed = Tree(
+		np.where(leaf, -1, ids[left[kept]]),
+		np.where(leaf, -1, ids[right[kept]]),
+		np.where(leaf, -2, tree.feature[kept]),
+		np.where(leaf, -2.0, tree.threshold[kept]),
+		tree.value[kept],
+		missing_go_to_left=np.where(leaf, 0, tree.missing_go_to_left[kept]),
+		split_kind=np.where(leaf, -1, tree.split_kind[kept]),
+		categories_go_to_left=tree.categories_go_to_left[kept] & ~leaf[:, np.newaxis],
+		impurity=taken(tree.impurity),
+		n_node_samples=taken(tree.n_node_samples),
+		weighted_n_node_samples=taken(tree.weighted_n_node_samples),
+	)
+
+	return collapsed, kept
 
 
 def _weakest_links(tree: Tree, limit: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -61,31 +93,3 @@ def _weakest_links(tree: Tree, limit: float) -> tuple[np.ndarray, np.ndarray, np
 		impurities.append(impurities[-1] + float(risk_change))
 
 	return np.array(alphas), np.array(impurities), pruned
-
-
-def _without_below(tree: Tree, pruned: np.ndarray) -> Tree:
-	"""Copy of ``tree`` with the ``pruned`` nodes as leaves, numbered in depth-first order."""
-	leaf = (tree.children_left == -1) | pruned
-	left = np.where(leaf, -1, tree.children_left)
-	right = np.where(leaf, -1, tree.children_right)
-	kept = preorder(left, right)
-	ids = np.empty(tree.node_count, dtype=np.int64)
-	ids[kept] = np.arange(len(kept))
-	leaf = leaf[kept]
-
-	def taken(values: np.ndarray | None) -> np.ndarray | None:
-		return None if values is None else values[kept]
-
-	return Tree(
-		np.where(leaf, -1, ids[left[kept]]),
-		np.where(leaf, -1, ids[right[kept]]),
-		np.where(leaf, -2, tree.feature[kept]),
-		np.where(leaf, -2.0, tree.threshold[kept]),
-		tree.value[kept],
-		missing_go_to_left=np.where(leaf, 0, tree.missing_go_to_left[kept]),
-		split_kind=np.where(leaf, -1, tree.split_kind[kept]),
-		categories_go_to_left=tree.categories_go_to_left[kept] & ~leaf[:, np.newaxis],
-		impurity=taken(tree.impurity),
-		n_node_samples=taken(tree.n_node_samples),
-		weighted_n_node_samples=taken(tree.weighted_n_node_samples),
-	)

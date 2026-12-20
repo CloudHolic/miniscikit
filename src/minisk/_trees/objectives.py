@@ -4,15 +4,13 @@ from typing import Protocol
 
 import numpy as np
 
+from minisk._trees.monotonic import Bounds
+
 
 class Objective(Protocol):
 	"""Criterion whose statistics hold the sample weight in column 0."""
 
-	def statistics(self, targets: np.ndarray, weights: np.ndarray) -> np.ndarray:
-		"""Statistics of each sample, one row per sample."""
-		...
-
-	def score(self, sums: np.ndarray) -> np.ndarray:
+	def score(self, sums: np.ndarray, bounds: Bounds) -> np.ndarray:
 		"""Score of each node, so that a split gains the children's scores less the parent's."""
 		...
 
@@ -24,7 +22,7 @@ class Objective(Protocol):
 		"""Prediction of one node, one row per output."""
 		...
 
-	def mean(self, sums: np.ndarray) -> np.ndarray:
+	def mean(self, sums: np.ndarray, bounds: Bounds) -> np.ndarray:
 		"""Mean of the first target in each node, counting the last class as 1 and others as 0."""
 		...
 
@@ -39,6 +37,7 @@ class _Classification:
 		self.starts = 1 + np.cumsum([0, *n_classes[:-1]])
 
 	def statistics(self, targets: np.ndarray, weights: np.ndarray) -> np.ndarray:
+		"""Weight of each sample followed by its weighted class indicators."""
 		indicators = [
 			np.eye(n)[column] for n, column in zip(self.n_classes, targets.T, strict=True)
 		]
@@ -52,7 +51,7 @@ class _Classification:
 
 		return value
 
-	def mean(self, sums: np.ndarray) -> np.ndarray:
+	def mean(self, sums: np.ndarray, bounds: Bounds) -> np.ndarray:
 		return sums[..., -1] / sums[..., 0]
 
 	def clip(self, value: np.ndarray, lower: float, upper: float) -> np.ndarray:
@@ -73,7 +72,7 @@ class _Classification:
 class Gini(_Classification):
 	"""Probability that two samples drawn with replacement belong to different classes."""
 
-	def score(self, sums: np.ndarray) -> np.ndarray:
+	def score(self, sums: np.ndarray, bounds: Bounds) -> np.ndarray:
 		return self._per_output(sums**2) / sums[..., 0]
 
 	def impurity(self, sums: np.ndarray) -> np.ndarray:
@@ -83,7 +82,7 @@ class Gini(_Classification):
 class Entropy(_Classification):
 	"""Shannon entropy in bits of the class proportions."""
 
-	def score(self, sums: np.ndarray) -> np.ndarray:
+	def score(self, sums: np.ndarray, bounds: Bounds) -> np.ndarray:
 		return self._per_output(_xlog2x(sums)) - _xlog2x(sums[..., 0])
 
 	def impurity(self, sums: np.ndarray) -> np.ndarray:
@@ -97,7 +96,7 @@ class _Regression:
 	def value(self, sums: np.ndarray) -> np.ndarray:
 		return (self._target_sums(sums) / sums[0])[:, np.newaxis]
 
-	def mean(self, sums: np.ndarray) -> np.ndarray:
+	def mean(self, sums: np.ndarray, bounds: Bounds) -> np.ndarray:
 		return self._target_sums(sums)[..., 0] / sums[..., 0]
 
 	def clip(self, value: np.ndarray, lower: float, upper: float) -> np.ndarray:
@@ -114,9 +113,10 @@ class SquaredError(_Regression):
 	"""Weighted variance of the targets."""
 
 	def statistics(self, targets: np.ndarray, weights: np.ndarray) -> np.ndarray:
+		"""Weight of each sample followed by its weighted targets and their squares."""
 		return _with_weights(weights, targets, targets**2)
 
-	def score(self, sums: np.ndarray) -> np.ndarray:
+	def score(self, sums: np.ndarray, bounds: Bounds) -> np.ndarray:
 		return (self._target_sums(sums) ** 2).mean(axis=-1) / sums[..., 0]
 
 	def impurity(self, sums: np.ndarray) -> np.ndarray:
@@ -129,9 +129,10 @@ class Poisson(_Regression):
 	"""Mean Poisson deviance of the targets from their mean, for non-negative targets."""
 
 	def statistics(self, targets: np.ndarray, weights: np.ndarray) -> np.ndarray:
+		"""Weight of each sample followed by its weighted targets and their ``y log y``."""
 		return _with_weights(weights, targets, _xlogx(targets))
 
-	def score(self, sums: np.ndarray) -> np.ndarray:
+	def score(self, sums: np.ndarray, bounds: Bounds) -> np.ndarray:
 		# A node whose targets are all zero would predict a mean of zero, which has no log.
 		totals = self._target_sums(sums)
 		positive = (totals > 0).all(axis=-1)

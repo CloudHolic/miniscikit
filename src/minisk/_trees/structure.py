@@ -131,7 +131,7 @@ class Tree:
 		if categorical.any():
 			categories = values[categorical]
 			known = (categories == np.trunc(categories)) & (categories >= 0)
-			known &= categories < N_CATEGORIES
+			known &= categories < self.categories_go_to_left.shape[1]
 			nodes = at[categorical][known]
 
 			chosen = np.zeros(len(categories), dtype=bool)
@@ -211,9 +211,9 @@ def _as_categories(values: ArrayLike | None, n_nodes: int) -> np.ndarray:
 		return np.zeros((n_nodes, N_CATEGORIES), dtype=bool)
 
 	array = np.asarray(values)
-	if array.dtype != np.bool_ or array.shape != (n_nodes, N_CATEGORIES):
+	if array.dtype != np.bool_ or array.ndim != 2 or len(array) != n_nodes:
 		raise ValueError(
-			f"categories_go_to_left must be a boolean array of shape ({n_nodes}, {N_CATEGORIES}), "
+			f"categories_go_to_left must be a 2D boolean array with {n_nodes} rows, "
 			f"got {array.dtype} of shape {array.shape}"
 		)
 

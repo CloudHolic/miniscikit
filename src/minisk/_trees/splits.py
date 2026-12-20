@@ -42,17 +42,19 @@ class SortedSplits(CandidateSplits):
 		self, rows: np.ndarray, features: np.ndarray, bounds: Bounds
 	) -> tuple[float, Split] | None:
 		values = self.X[np.ix_(rows, features)]
-		found = self._best_boundary(rows, values, self.directions[features], bounds)
+		found = self._best_boundary(rows, values, features, bounds)
 		if found is None:
 			return None
 
-		gain, column, threshold, missing_go_to_left = found
+		score, column, low, high, missing_go_to_left = found
 		feature = int(features[column])
+		threshold = np.inf if high == np.inf else self.rules.threshold(low, high)
 		values = self.X[rows, feature]
 		left = values <= threshold
 		left[np.isnan(values)] = missing_go_to_left
+		split = self._split(feature, threshold, missing_go_to_left, rows, left, bounds, score)
 
-		return gain, self._split(feature, threshold, missing_go_to_left, rows, left, bounds)
+		return score, split
 
 	def _best_categorical(
 		self, rows: np.ndarray, feature: int, bounds: Bounds
@@ -66,7 +68,9 @@ class SortedSplits(CandidateSplits):
 
 		# Categories absent from the node rank as if their mean were 0, which decides their side.
 		keys = np.zeros(n_categories)
-		keys[seen] = self.measure.center(self.measure.sides(rows[present], members[:, seen]))
+		keys[seen] = self.measure.center(
+			self.measure.sides(rows[present], members[:, seen]), bounds
+		)
 		order = np.argsort(keys, kind="stable")
 		ranked = order[seen[order]]
 		ranks = np.full(n_categories, np.nan)
@@ -75,26 +79,31 @@ class SortedSplits(CandidateSplits):
 		column = np.full(len(rows), np.nan)
 		column[present] = ranks[codes]
 
-		found = self._best_boundary(rows, column[:, np.newaxis], self.directions[[feature]], bounds)
+		found = self._best_boundary(rows, column[:, np.newaxis], np.array([feature]), bounds)
 		if found is None:
 			return None
 
-		gain, _, threshold, missing_go_to_left = found
-		last = ranked[-1] if threshold == np.inf else ranked[int(threshold)]
+		score, _, low, _, missing_go_to_left = found
+		last = ranked[int(low)]
+
 		position = np.empty(n_categories, dtype=np.intp)
 		position[order] = np.arange(n_categories)
+
 		categories = np.zeros(N_CATEGORIES, dtype=bool)
 		categories[:n_categories] = position <= position[last]
 
 		left = np.full(len(rows), missing_go_to_left)
 		left[present] = categories[codes]
-		split = self._split(feature, -np.inf, missing_go_to_left, rows, left, bounds, categories)
+		split = self._split(
+			feature, -np.inf, missing_go_to_left, rows, left, bounds, score, categories
+		)
 
-		return gain, split
+		return score, split
 
 	def _best_boundary(
-		self, rows: np.ndarray, values: np.ndarray, directions: np.ndarray, bounds: Bounds
-	) -> tuple[float, int, float, bool] | None:
+		self, rows: np.ndarray, values: np.ndarray, features: np.ndarray, bounds: Bounds
+	) -> tuple[float, int, float, float, bool] | None:
+		"""Score, column, the values on each side and the side of NaN of the best boundary."""
 		order = np.argsort(values, axis=0, kind="stable")
 		values = np.take_along_axis(values, order, axis=0)
 
@@ -104,6 +113,7 @@ class SortedSplits(CandidateSplits):
 		n_present, has_missing = n_rows - n_missing, n_missing > 0
 		boundary = values[1:] > values[:-1] + self.gap
 		n_ahead = np.arange(1, n_rows)[:, np.newaxis]
+		directions = self.directions[features]
 
 		# The missing values go right, go left, or go right alone.
 		counts = [
@@ -123,22 +133,30 @@ class SortedSplits(CandidateSplits):
 			]
 		)
 
-		# Transposed, the first maximum belongs to the earliest feature.
-		column, candidate = divmod(int(np.argmax(gains.T)), len(gains))
-		gain = float(gains[candidate, column])
-		if gain == -np.inf:
+		# Each feature keeps its first maximum or, if it prefers so, its last;
+		# then the earliest feature with the largest one wins.
+		last = self.rules.prefers_last(features)
+		candidates = np.argmax(gains, axis=0)
+		if last.any():
+			candidates[last] = len(gains) - 1 - np.argmax(gains[::-1, last], axis=0)
+
+		column = int(np.argmax(gains[candidates, np.arange(len(features))]))
+		candidate = int(candidates[column])
+		score = float(gains[candidate, column])
+		if score == -np.inf:
 			return None
 
 		kind, position = divmod(candidate, n_rows - 1)
 		if kind == 2:
-			threshold, missing_go_to_left = np.inf, False
-		else:
-			low, high = float(values[position, column]), float(values[position + 1, column])
-			threshold = low / 2 + high / 2
-			if threshold >= high:
-				threshold = low
+			# NaN alone on the right leaves every value on the left, below inf.
+			return score, column, float(values[n_present[column] - 1, column]), np.inf, False
 
-			n_left = position + 1
-			missing_go_to_left = kind == 1 if has_missing[column] else n_left > n_rows - n_left
+		low, high = float(values[position, column]), float(values[position + 1, column])
+		n_left = position + 1
+		missing_go_to_left = (
+			kind == 1
+			if has_missing[column]
+			else self.rules.missing_go_to_left(int(features[column]), n_left, n_rows - n_left)
+		)
 
-		return gain, column, threshold, missing_go_to_left
+		return score, column, low, high, missing_go_to_left

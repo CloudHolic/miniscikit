@@ -1,4 +1,4 @@
-"""Growth of a tree by splitting the leaf with the largest gain first."""
+"""Growth of a tree by splitting first the leaf that its rules rank first."""
 
 import heapq
 from dataclasses import dataclass
@@ -7,24 +7,25 @@ from typing import Protocol
 import numpy as np
 
 from minisk._trees.monotonic import Bounds
-from minisk._trees.structure import N_CATEGORIES, Tree, preorder
+from minisk._trees.structure import Tree, preorder
 
 EPSILON = np.finfo(np.float64).eps
 
 
 @dataclass(frozen=True)
 class NodeSummary:
-	"""Prediction and impurity of a node with the total weight and number of its samples."""
+	"""Prediction, impurity and score of a node with the total weight and number of its samples."""
 
 	value: np.ndarray
 	impurity: float
+	score: float
 	weight: float
 	count: int
 
 
 @dataclass(frozen=True)
 class Split:
-	"""Question ``x[feature] <= threshold`` or ``categories[x[feature]]`` with each child's rows."""
+	"""Question ``x[feature] <= threshold`` or ``categories[x[feature]]``, and its children."""
 
 	feature: int
 	threshold: float
@@ -32,7 +33,18 @@ class Split:
 	left: np.ndarray
 	right: np.ndarray
 	bounds: tuple[Bounds, Bounds]
+	score: float
 	categories: np.ndarray | None = None
+
+
+@dataclass(frozen=True)
+class NodeContext:
+	"""Node to be split, with the features split on above it and the summary of the root."""
+
+	summary: NodeSummary
+	depth: int
+	path: frozenset[int]
+	root: NodeSummary
 
 
 class SplitSearch(Protocol):
@@ -51,21 +63,94 @@ class SplitSearch(Protocol):
 		...
 
 
+class GrowthRules(Protocol):
+	"""Choices of which nodes are split, on which features and in what order."""
+
+	@property
+	def max_leaves(self) -> int | None:
+		"""Number of leaves at which the growth stops."""
+		...
+
+	@property
+	def depth_first(self) -> bool:
+		"""Whether the nodes are numbered depth first rather than in the order they were made."""
+		...
+
+	def may_split(self, node: NodeContext) -> bool:
+		"""Whether a split of ``node`` is searched for."""
+		...
+
+	def features(
+		self, node: NodeContext, varying: np.ndarray, rng: np.random.Generator
+	) -> np.ndarray:
+		"""Features to search for a split of ``node``, in the order that settles ties."""
+		...
+
+	def accepts(
+		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
+	) -> bool:
+		"""Whether ``node`` is split into children with these summaries."""
+		...
+
+	def priority(
+		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
+	) -> float:
+		"""Key of the split of ``node``, the lowest first and the earliest node on ties."""
+		...
+
+
 @dataclass(frozen=True)
-class Rules:
-	"""Limits on which nodes are split."""
+class TreeGrowthRules:
+	"""Rules of the decision trees, splitting first the leaf whose impurity falls the most."""
 
 	max_depth: int | None
 	min_samples_split: int
 	max_features: int
-	max_leaf_nodes: int | None
+	max_leaves: int | None
 	min_impurity_decrease: float
+
+	@property
+	def depth_first(self) -> bool:
+		"""Whether the nodes are numbered depth first rather than in the order they were made."""
+		return self.max_leaves is None
+
+	def may_split(self, node: NodeContext) -> bool:
+		"""Whether a split of ``node`` is searched for."""
+		return not (
+			(self.max_depth is not None and node.depth >= self.max_depth)
+			or node.summary.count < self.min_samples_split
+			or node.summary.impurity <= EPSILON
+		)
+
+	def features(
+		self, node: NodeContext, varying: np.ndarray, rng: np.random.Generator
+	) -> np.ndarray:
+		"""Features to search for a split of ``node``, in the order that settles ties."""
+		order = rng.permutation(len(varying))
+		found = varying[order]
+
+		# Fixed features count only while a visited one varies, so a varying one is always reached.
+		max_features = self.max_features
+		n_visited = max_features if found[:max_features].any() else int(np.argmax(found)) + 1
+
+		return order[:n_visited][found[:n_visited]]
+
+	def accepts(
+		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
+	) -> bool:
+		"""Whether ``node`` is split into children with these summaries."""
+		return _improvement(node, left, right) + EPSILON >= self.min_impurity_decrease
+
+	def priority(
+		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
+	) -> float:
+		"""Key of the split of ``node``, the lowest first and the earliest node on ties."""
+		return -_improvement(node, left, right)
 
 
 @dataclass
 class _Node:
-	summary: NodeSummary
-	depth: int
+	context: NodeContext
 	bounds: Bounds
 	split: Split | None = None
 	left: int = -1
@@ -79,34 +164,36 @@ class _Plan:
 	split: Split
 	left: NodeSummary
 	right: NodeSummary
-	improvement: float
+	priority: float
 
 
 def grow_greedy(
-	search: SplitSearch, rows: np.ndarray, rules: Rules, rng: np.random.Generator
-) -> Tree:
-	"""Tree of ``rows`` grown by splitting the leaf with the largest gain until none can be."""
+	search: SplitSearch, rows: np.ndarray, rules: GrowthRules, rng: np.random.Generator
+) -> tuple[Tree, np.ndarray]:
+	"""Tree of ``rows`` grown by splitting leaves in the order of ``rules``, and its gains."""
 	unbounded = Bounds()
-	nodes = [_Node(search.summary(rows, unbounded), 0, unbounded)]
-	total_weight = nodes[0].summary.weight
+	root = search.summary(rows, unbounded)
+	nodes = [_Node(NodeContext(root, 0, frozenset(), root), unbounded)]
 	queue: list[tuple[float, int, _Plan]] = []
 
 	def consider(index: int, node_rows: np.ndarray) -> None:
-		plan = _plan(nodes[index], node_rows, search, rules, rng, total_weight)
+		plan = _plan(nodes[index], node_rows, search, rules, rng)
 		if plan is not None:
-			# A leaf left unsplit once max_leaf_nodes is reached keeps this direction and kind.
+			# A leaf left unsplit once max_leaves is reached keeps this direction and kind.
 			nodes[index].missing_go_to_left = plan.split.missing_go_to_left
 			nodes[index].split_kind = int(plan.split.categories is not None)
-			heapq.heappush(queue, (-plan.improvement, index, plan))
+			heapq.heappush(queue, (plan.priority, index, plan))
 
 	consider(0, rows)
 	n_leaves = 1
 
-	while queue and (rules.max_leaf_nodes is None or n_leaves < rules.max_leaf_nodes):
+	while queue and (rules.max_leaves is None or n_leaves < rules.max_leaves):
 		_, index, plan = heapq.heappop(queue)
 		parent = nodes[index]
 		parent.split, parent.left, parent.right = plan.split, len(nodes), len(nodes) + 1
 
+		context = parent.context
+		path = context.path | {plan.split.feature}
 		children = zip(
 			(plan.split.left, plan.split.right),
 			(plan.left, plan.right),
@@ -114,62 +201,53 @@ def grow_greedy(
 			strict=True,
 		)
 		for child_rows, summary, bounds in children:
-			nodes.append(_Node(summary, parent.depth + 1, bounds))
+			child = NodeContext(summary, context.depth + 1, path, context.root)
+			nodes.append(_Node(child, bounds))
 			consider(len(nodes) - 1, child_rows)
 
 		n_leaves += 1
 
-	return _as_tree(nodes, depth_first=rules.max_leaf_nodes is None)
+	return _as_tree(nodes, depth_first=rules.depth_first)
 
 
 def _plan(
 	node: _Node,
 	rows: np.ndarray,
 	search: SplitSearch,
-	rules: Rules,
+	rules: GrowthRules,
 	rng: np.random.Generator,
-	total_weight: float,
 ) -> _Plan | None:
-	summary = node.summary
-	if (
-		(rules.max_depth is not None and node.depth >= rules.max_depth)
-		or summary.count < rules.min_samples_split
-		or summary.impurity <= EPSILON
-	):
+	context = node.context
+	if not rules.may_split(context):
 		return None
 
-	features = _visit(search.varying(rows), rules.max_features, rng)
+	features = rules.features(context, search.varying(rows), rng)
 	split = search.best(rows, features, node.bounds) if len(features) else None
 	if split is None:
 		return None
 
 	left = search.summary(split.left, split.bounds[0])
 	right = search.summary(split.right, split.bounds[1])
+	gain = split.score - context.summary.score
+	if not rules.accepts(context, left, right, gain):
+		return None
 
+	return _Plan(split, left, right, rules.priority(context, left, right, gain))
+
+
+def _improvement(node: NodeContext, left: NodeSummary, right: NodeSummary) -> float:
+	"""Decrease in the impurity weighted by the samples, as a share of the root's weight."""
+	summary = node.summary
 	decrease = (
 		summary.weight * summary.impurity
 		- left.weight * left.impurity
 		- right.weight * right.impurity
 	)
-	improvement = decrease / total_weight
-	if improvement + EPSILON < rules.min_impurity_decrease:
-		return None
 
-	return _Plan(split, left, right, improvement)
+	return decrease / node.root.weight
 
 
-def _visit(varying: np.ndarray, max_features: int, rng: np.random.Generator) -> np.ndarray:
-	"""Features to search in random order, up to ``max_features`` of them counting fixed ones."""
-	order = rng.permutation(len(varying))
-	found = varying[order]
-
-	# Fixed features count only while some visited one varies, so a varying one is always reached.
-	n_visited = max_features if found[:max_features].any() else int(np.argmax(found)) + 1
-
-	return order[:n_visited][found[:n_visited]]
-
-
-def _as_tree(nodes: list[_Node], *, depth_first: bool) -> Tree:
+def _as_tree(nodes: list[_Node], *, depth_first: bool) -> tuple[Tree, np.ndarray]:
 	left = np.array([node.left for node in nodes])
 	right = np.array([node.right for node in nodes])
 
@@ -179,22 +257,34 @@ def _as_tree(nodes: list[_Node], *, depth_first: bool) -> Tree:
 
 	ordered = [nodes[index] for index in order]
 	splits = [node.split for node in ordered]
-	numeric = np.zeros(N_CATEGORIES, dtype=bool)
-	categories = [
-		numeric if split is None or split.categories is None else split.categories
-		for split in splits
-	]
+	summaries = [node.context.summary for node in ordered]
 
-	return Tree(
+	# Without a categorical split the tree keeps its default columns of categories.
+	masks = [None if split is None else split.categories for split in splits]
+	found = [mask for mask in masks if mask is not None]
+	categories = None
+	if found:
+		numeric = np.zeros_like(found[0])
+		categories = np.stack([numeric if mask is None else mask for mask in masks])
+
+	tree = Tree(
 		[-1 if node.split is None else ids[node.left] for node in ordered],
 		[-1 if node.split is None else ids[node.right] for node in ordered],
 		[-2 if split is None else split.feature for split in splits],
 		[-2.0 if split is None else split.threshold for split in splits],
-		np.stack([node.summary.value for node in ordered]),
+		np.stack([summary.value for summary in summaries]),
 		missing_go_to_left=[node.missing_go_to_left for node in ordered],
 		split_kind=[node.split_kind for node in ordered],
-		categories_go_to_left=np.stack(categories),
-		impurity=[node.summary.impurity for node in ordered],
-		n_node_samples=[node.summary.count for node in ordered],
-		weighted_n_node_samples=[node.summary.weight for node in ordered],
+		categories_go_to_left=categories,
+		impurity=[summary.impurity for summary in summaries],
+		n_node_samples=[summary.count for summary in summaries],
+		weighted_n_node_samples=[summary.weight for summary in summaries],
 	)
+	gains = np.array(
+		[
+			0.0 if node.split is None else node.split.score - node.context.summary.score
+			for node in ordered
+		]
+	)
+
+	return tree, gains

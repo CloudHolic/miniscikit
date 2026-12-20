@@ -24,7 +24,7 @@ class AbsoluteMeasure:
 		value = np.clip(medians, bounds.lower, bounds.upper)[:, np.newaxis]
 		total = float(weights.sum())
 
-		return NodeSummary(value, float(deviation) / total, total, len(rows))
+		return NodeSummary(value, float(deviation) / total, -float(deviation), total, len(rows))
 
 	def sides(self, rows: np.ndarray, members: np.ndarray) -> np.ndarray:
 		"""Side of the ``rows`` in each column of the boolean ``members``, one row per column."""
@@ -74,12 +74,12 @@ class AbsoluteMeasure:
 		"""Total weight of each side."""
 		return sides[..., 0]
 
-	def score(self, sides: np.ndarray) -> np.ndarray:
+	def score(self, sides: np.ndarray, bounds: Bounds) -> np.ndarray:
 		"""Score of each side, so that a split gains the children's scores less the parent's."""
 		return -sides[..., 1]
 
-	def center(self, sides: np.ndarray) -> np.ndarray:
-		"""Prediction of the first target for each side, before any bounds."""
+	def center(self, sides: np.ndarray, bounds: Bounds) -> np.ndarray:
+		"""Prediction of the first target for each side."""
 		return sides[..., 2]
 
 	def _prefixes(self, rows: np.ndarray, sequences: np.ndarray) -> np.ndarray:
