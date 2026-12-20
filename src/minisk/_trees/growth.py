@@ -7,7 +7,7 @@ from typing import Protocol
 import numpy as np
 
 from minisk._trees.monotonic import Bounds
-from minisk._trees.structure import N_CATEGORIES, Tree
+from minisk._trees.structure import N_CATEGORIES, Tree, preorder
 
 EPSILON = np.finfo(np.float64).eps
 
@@ -119,7 +119,7 @@ def grow_greedy(
 
 		n_leaves += 1
 
-	return _as_tree(nodes, preorder=rules.max_leaf_nodes is None)
+	return _as_tree(nodes, depth_first=rules.max_leaf_nodes is None)
 
 
 def _plan(
@@ -169,8 +169,11 @@ def _visit(varying: np.ndarray, max_features: int, rng: np.random.Generator) -> 
 	return order[:n_visited][found[:n_visited]]
 
 
-def _as_tree(nodes: list[_Node], *, preorder: bool) -> Tree:
-	order = _preorder(nodes) if preorder else list(range(len(nodes)))
+def _as_tree(nodes: list[_Node], *, depth_first: bool) -> Tree:
+	left = np.array([node.left for node in nodes])
+	right = np.array([node.right for node in nodes])
+
+	order = preorder(left, right) if depth_first else np.arange(len(nodes))
 	ids = np.empty(len(nodes), dtype=np.int64)
 	ids[order] = np.arange(len(nodes))
 
@@ -195,16 +198,3 @@ def _as_tree(nodes: list[_Node], *, preorder: bool) -> Tree:
 		n_node_samples=[node.summary.count for node in ordered],
 		weighted_n_node_samples=[node.summary.weight for node in ordered],
 	)
-
-
-def _preorder(nodes: list[_Node]) -> list[int]:
-	order, stack = [], [0]
-
-	while stack:
-		index = stack.pop()
-		order.append(index)
-
-		if nodes[index].split is not None:
-			stack += [nodes[index].right, nodes[index].left]
-
-	return order

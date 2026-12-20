@@ -1,4 +1,4 @@
-"""Container for datasets with several parts."""
+"""Dictionary whose keys can also be used as attributes."""
 
 from typing import Any
 

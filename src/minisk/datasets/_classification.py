@@ -5,10 +5,10 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.bunch import Bunch
 from minisk._core.inputs import as_vector
 from minisk._core.parameters import check_at_least
 from minisk._core.random import Seed, as_generator
-from minisk.datasets._bunch import Bunch
 
 
 def make_classification(

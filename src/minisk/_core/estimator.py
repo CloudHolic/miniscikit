@@ -94,6 +94,18 @@ class Classifier(Estimator):
 		return float(np.average(correct, weights=as_weights(sample_weight, len(correct))))
 
 
+class LogProbabilityClassifier(Classifier):
+	"""A classifier that also gives the logarithm of its class probabilities."""
+
+	def predict_log_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:
+		"""Log of class probabilities given by ``predict_proba``."""
+		probabilities = self.predict_proba(X)
+		if isinstance(probabilities, list):
+			return [np.log(output) for output in probabilities]
+
+		return np.log(probabilities)
+
+
 class Regressor(Estimator):
 	"""An estimator that predicts real-valued targets."""
 

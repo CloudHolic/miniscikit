@@ -10,9 +10,12 @@ type ClassWeight = OutputClassWeight | list[OutputClassWeight]
 
 
 def class_sample_weights(
-	class_weight: ClassWeight, classes: list[np.ndarray], codes: np.ndarray
+	class_weight: ClassWeight,
+	classes: list[np.ndarray],
+	codes: np.ndarray,
+	repeats: np.ndarray | None = None,
 ) -> np.ndarray:
-	"""Weight of each sample, the prodcut of the weights of its classes over the outputs."""
+	"""Weight of each sample, the product of its class weights."""
 	n_outputs = len(classes)
 	if not isinstance(class_weight, list):
 		if n_outputs > 1 and isinstance(class_weight, Mapping):
@@ -30,8 +33,9 @@ def class_sample_weights(
 	for weight in class_weight:
 		_check_output_class_weight(weight)
 
+	repeats = np.ones(len(codes)) if repeats is None else repeats
 	weights = [
-		_output_weights(weight, output_classes, column)
+		_output_weights(weight, output_classes, column, repeats)
 		for weight, output_classes, column in zip(class_weight, classes, codes.T, strict=True)
 	]
 
@@ -39,13 +43,18 @@ def class_sample_weights(
 
 
 def _output_weights(
-	class_weight: OutputClassWeight, classes: np.ndarray, codes: np.ndarray
+	class_weight: OutputClassWeight, classes: np.ndarray, codes: np.ndarray, repeats: np.ndarray
 ) -> np.ndarray:
 	if class_weight is None:
 		return np.ones(len(codes))
 	if class_weight == "balanced":
-		counts = np.bincount(codes, minlength=len(classes))
-		return len(codes) / (len(classes) * counts[codes])
+		# Classes without copies get no weight, and are not counted among the classes.
+		counts = np.bincount(codes, repeats, minlength=len(classes))
+		present = counts > 0
+		balanced = np.divide(
+			repeats.sum(), present.sum() * counts, out=np.zeros(len(classes)), where=present
+		)
+		return balanced[codes]
 
 	labels = classes.tolist()
 	unweighted = [label for label in labels if label not in class_weight]

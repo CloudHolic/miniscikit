@@ -142,6 +142,20 @@ class Tree:
 		return np.where(missing, self.missing_go_to_left[at] == 1, left)
 
 
+def preorder(children_left: np.ndarray, children_right: np.ndarray, root: int = 0) -> np.ndarray:
+	"""Nodes under ``root`` in depth-first order, each before its children and left first."""
+	order, stack = [], [root]
+
+	while stack:
+		node = stack.pop()
+		order.append(node)
+
+		if children_left[node] != -1:
+			stack += [int(children_right[node]), int(children_left[node])]
+
+	return np.array(order, dtype=np.int64)
+
+
 def _as_integers(values: ArrayLike, name: str, n_nodes: int | None = None) -> np.ndarray:
 	array = np.asarray(values)
 	if array.dtype.kind not in "iu":

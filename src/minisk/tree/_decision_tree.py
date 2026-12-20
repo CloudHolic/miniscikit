@@ -1,24 +1,29 @@
 """Decision trees."""
 
 import math
-import warnings
 from collections.abc import Collection
 from typing import Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.bunch import Bunch
 from minisk._core.class_weights import ClassWeight, class_sample_weights
-from minisk._core.estimator import Classifier, Estimator, Regressor
+from minisk._core.estimator import Estimator, LogProbabilityClassifier, Regressor
 from minisk._core.inputs import as_columns, as_matrix, as_nonnegative_weights
 from minisk._core.labels import as_class_codes
 from minisk._core.parameters import check_at_least, check_counts
 from minisk._core.random import Seed, as_generator
+from minisk._trees.absolute import AbsoluteMeasure
 from minisk._trees.categories import CategoryCodes
 from minisk._trees.growth import Rules, grow_greedy
-from minisk._trees.objectives import Entropy, Gini, Objective, Poisson, SquaredError
+from minisk._trees.measures import Measure
+from minisk._trees.objectives import Entropy, Gini, Poisson, SquaredError
+from minisk._trees.pruning import prune, pruning_path
+from minisk._trees.random_splits import RandomSplits
 from minisk._trees.splits import SortedSplits
 from minisk._trees.structure import Tree
+from minisk._trees.sums import SumMeasure
 
 type MaxFeatures = int | float | Literal["sqrt", "log2"] | None
 
@@ -30,6 +35,7 @@ class _DecisionTree(Estimator):
 	is_categorical_: np.ndarray | None
 	_category_codes: CategoryCodes | None
 
+	splitter: Literal["best", "random"]
 	max_depth: int | None
 	min_samples_split: float
 	min_samples_leaf: float
@@ -38,8 +44,13 @@ class _DecisionTree(Estimator):
 	random_state: Seed
 	max_leaf_nodes: int | None
 	min_impurity_decrease: float
+	ccp_alpha: float
 	monotonic_cst: ArrayLike | None
 	categorical_features: ArrayLike | Literal["from_dtype"] | None
+
+	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+		"""Grow the tree on the samples."""
+		raise NotImplementedError
 
 	def apply(self, X: ArrayLike) -> np.ndarray:
 		"""Leaf that each sample reaches."""
@@ -58,6 +69,15 @@ class _DecisionTree(Estimator):
 		self._check_fitted()
 
 		return self.tree_.n_leaves
+
+	def cost_complexity_pruning_path(
+		self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
+	) -> Bunch:
+		"""Effective alphas of the subtrees pruned in turn, with the leaf impurity after each."""
+		grown = type(self)(**(self.get_params() | {"ccp_alpha": 0.0}))
+		alphas, impurities = pruning_path(grown.fit(X, y, sample_weight).tree_)
+
+		return Bunch(ccp_alphas=alphas, impurities=impurities)
 
 	@property
 	def feature_importances_(self) -> np.ndarray:
@@ -80,16 +100,19 @@ class _DecisionTree(Estimator):
 	def _grow(
 		self,
 		X: np.ndarray,
-		targets: np.ndarray,
+		measure: Measure,
+		n_outputs: int,
 		weights: np.ndarray,
-		objective: Objective,
 		categorical: np.ndarray | None,
 	) -> None:
 		n_samples, n_features = X.shape
+		_check_choice("splitter", self.splitter, ("best", "random"))
 
-		if categorical is not None and targets.shape[1] > 1:
-			raise ValueError("Categorical features are not supported with several outputs")
-		if self.monotonic_cst is not None and targets.shape[1] > 1:
+		if categorical is not None and n_outputs > 1 and self.splitter == "best":
+			raise ValueError(
+				'Categorical features with splitter="best" are not supported with several outputs'
+			)
+		if self.monotonic_cst is not None and n_outputs > 1:
 			raise ValueError("Monotonic constraints are not supported with several outputs")
 
 		directions = _as_directions(self.monotonic_cst, n_features)
@@ -101,22 +124,24 @@ class _DecisionTree(Estimator):
 		if category_codes is not None:
 			X = category_codes.encode(X)
 
-		statistics = objective.statistics(targets, weights)
 		leaf_weight = self.min_weight_fraction_leaf * weights.sum()
 		n_categories = (
 			np.zeros(n_features, dtype=np.intp)
 			if category_codes is None
 			else category_codes.n_categories
 		)
-		search = SortedSplits(
-			X, statistics, objective, leaf_size, leaf_weight, n_categories, directions
+		rng = as_generator(self.random_state)
+		search = (
+			SortedSplits(X, measure, leaf_size, leaf_weight, n_categories, directions)
+			if self.splitter == "best"
+			else RandomSplits(X, measure, leaf_size, leaf_weight, n_categories, directions, rng)
 		)
-		rows = np.flatnonzero(weights)
+		tree = grow_greedy(search, np.flatnonzero(weights), rules, rng)
 
-		self.tree_ = grow_greedy(search, rows, rules, as_generator(self.random_state))
+		self.tree_ = prune(tree, self.ccp_alpha) if self.ccp_alpha > 0 else tree
 		self.max_features_ = rules.max_features
 		self.n_features_in_ = n_features
-		self.n_outputs_ = targets.shape[1]
+		self.n_outputs_ = n_outputs
 		self.is_categorical_ = categorical
 		self._category_codes = category_codes
 
@@ -134,7 +159,9 @@ class _DecisionTree(Estimator):
 				f"min_weight_fraction_leaf must be in [0, 0.5], got {self.min_weight_fraction_leaf}"
 			)
 
-		check_at_least(0, min_impurity_decrease=self.min_impurity_decrease)
+		check_at_least(
+			0, min_impurity_decrease=self.min_impurity_decrease, ccp_alpha=self.ccp_alpha
+		)
 
 		split_size = _as_count(
 			"min_samples_split", self.min_samples_split, n_samples, 2, closed=True
@@ -161,7 +188,7 @@ class _DecisionTree(Estimator):
 		return X if self._category_codes is None else self._category_codes.encode(X)
 
 
-class DecisionTreeClassifier(Classifier, _DecisionTree):
+class DecisionTreeClassifier(LogProbabilityClassifier, _DecisionTree):
 	"""Decision Tree Classifier."""
 
 	classes_: np.ndarray | list[np.ndarray]
@@ -171,6 +198,7 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 		self,
 		*,
 		criterion: Literal["gini", "entropy", "log_loss"] = "gini",
+		splitter: Literal["best", "random"] = "best",
 		max_depth: int | None = None,
 		min_samples_split: float = 2,
 		min_samples_leaf: float = 1,
@@ -180,10 +208,12 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 		max_leaf_nodes: int | None = None,
 		min_impurity_decrease: float = 0.0,
 		class_weight: ClassWeight = None,
+		ccp_alpha: float = 0.0,
 		monotonic_cst: ArrayLike | None = None,
 		categorical_features: ArrayLike | Literal["from_dtype"] | None = None,
 	) -> None:
 		self.criterion = criterion
+		self.splitter = splitter
 		self.max_depth = max_depth
 		self.min_samples_split = min_samples_split
 		self.min_samples_leaf = min_samples_leaf
@@ -193,6 +223,7 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 		self.max_leaf_nodes = max_leaf_nodes
 		self.min_impurity_decrease = min_impurity_decrease
 		self.class_weight = class_weight
+		self.ccp_alpha = ccp_alpha
 		self.monotonic_cst = monotonic_cst
 		self.categorical_features = categorical_features
 
@@ -212,9 +243,10 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 
 		n_classes = np.array([len(output) for output in classes])
 		categorical = _as_categorical_mask(self.categorical_features, X.shape[1])
-		if categorical is not None and n_classes.max() > 2:
+		if categorical is not None and n_classes.max() > 2 and self.splitter == "best":
 			raise ValueError(
-				f"Categorical features need binary classification, got {n_classes.max()} classes"
+				'Categorical features with splitter="best" need binary classification, '
+				f"got {n_classes.max()} classes"
 			)
 		if self.monotonic_cst is not None and n_classes.max() > 2:
 			raise ValueError(
@@ -222,7 +254,8 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 			)
 
 		objective = criteria[self.criterion](n_classes.tolist())
-		self._grow(X, codes, weights, objective, categorical)
+		measure = SumMeasure(objective.statistics(codes, weights), objective)
+		self._grow(X, measure, len(classes), weights, categorical)
 
 		single = len(classes) == 1
 		self.classes_ = classes[0] if single else classes
@@ -238,14 +271,6 @@ class DecisionTreeClassifier(Classifier, _DecisionTree):
 
 		return values[:, 0, : len(self.classes_)]
 
-	def predict_log_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:
-		"""Log of class proportions given by ``predict_proba``."""
-		probabilities = self.predict_proba(X)
-		if isinstance(probabilities, list):
-			return [np.log(output) for output in probabilities]
-
-		return np.log(probabilities)
-
 
 class DecisionTreeRegressor(Regressor, _DecisionTree):
 	"""Decision Tree Regressor."""
@@ -253,7 +278,8 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 	def __init__(
 		self,
 		*,
-		criterion: Literal["squared_error", "friedman_mse", "poisson"] = "squared_error",
+		criterion: Literal["squared_error", "absolute_error", "poisson"] = "squared_error",
+		splitter: Literal["best", "random"] = "best",
 		max_depth: int | None = None,
 		min_samples_split: float = 2,
 		min_samples_leaf: float = 1,
@@ -262,10 +288,12 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 		random_state: Seed = None,
 		max_leaf_nodes: int | None = None,
 		min_impurity_decrease: float = 0.0,
+		ccp_alpha: float = 0.0,
 		monotonic_cst: ArrayLike | None = None,
 		categorical_features: ArrayLike | Literal["from_dtype"] | None = None,
 	) -> None:
 		self.criterion = criterion
+		self.splitter = splitter
 		self.max_depth = max_depth
 		self.min_samples_split = min_samples_split
 		self.min_samples_leaf = min_samples_leaf
@@ -274,21 +302,14 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 		self.random_state = random_state
 		self.max_leaf_nodes = max_leaf_nodes
 		self.min_impurity_decrease = min_impurity_decrease
+		self.ccp_alpha = ccp_alpha
 		self.monotonic_cst = monotonic_cst
 		self.categorical_features = categorical_features
 
 	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Grow the tree that splits the samples into groups of closer targets."""
-		criteria = {"squared_error": SquaredError, "friedman_mse": SquaredError, "poisson": Poisson}
-		_check_choice("criterion", self.criterion, criteria)
-
-		if self.criterion == "friedman_mse":
-			warnings.warn(
-				'criterion="friedman_mse" is deprecated since it grows the same trees as '
-				'"squared_error", which should be used instead',
-				FutureWarning,
-				stacklevel=2,
-			)
+		objectives = {"squared_error": SquaredError, "poisson": Poisson}
+		_check_choice("criterion", self.criterion, [*objectives, "absolute_error"])
 
 		X = as_matrix(X, allow_nan=True)
 		targets = as_columns(y).astype(np.float64)
@@ -299,8 +320,18 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 			_check_poisson_targets(targets, weights)
 
 		categorical = _as_categorical_mask(self.categorical_features, X.shape[1])
-		objective = criteria[self.criterion](targets.shape[1])
-		self._grow(X, targets, weights, objective, categorical)
+		if self.criterion == "absolute_error":
+			if categorical is not None:
+				raise ValueError(
+					'Categorical features are not supported with criterion="absolute_error"'
+				)
+
+			measure: Measure = AbsoluteMeasure(targets, weights)
+		else:
+			objective = objectives[self.criterion](targets.shape[1])
+			measure = SumMeasure(objective.statistics(targets, weights), objective)
+
+		self._grow(X, measure, targets.shape[1], weights, categorical)
 
 		return self
 
