@@ -1,4 +1,4 @@
-"""Points of the receiver operating characetristic curve and the area under it."""
+"""Points of the receiver operating characteristic curve and the area under it."""
 
 import math
 
