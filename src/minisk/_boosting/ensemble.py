@@ -1,0 +1,62 @@
+"""Raw predictions of trees added up round by round."""
+
+import numpy as np
+
+from minisk._trees.structure import Tree
+
+
+class TreeEnsemble:
+	"""Starting raw scores and weighted trees, each adding to one output or to every output."""
+
+	def __init__(self, base: np.ndarray) -> None:
+		self.base = np.asarray(base, dtype=np.float64)
+		self.trees: list[Tree] = []
+		self.outputs: list[int | None] = []
+		self.weights = np.zeros(0)
+		self.round_starts = [0]
+
+	@property
+	def n_rounds(self) -> int:
+		"""Number of rounds of trees."""
+		return len(self.round_starts) - 1
+
+	def append(self, trees: list[tuple[Tree, int | None, float]]) -> None:
+		"""Add a round of trees, each with the output it adds to or None for all of them."""
+		for tree, output, _ in trees:
+			self.trees.append(tree)
+			self.outputs.append(output)
+
+		self.weights = np.concatenate([self.weights, [weight for _, _, weight in trees]])
+		self.round_starts.append(len(self.trees))
+
+	def raw(self, X: np.ndarray, start: int = 0, stop: int | None = None) -> np.ndarray:
+		"""Raw scores of the samples from the base and the trees of rounds ``[start, stop)``."""
+		scores = np.tile(self.base, (len(X), 1))
+		for index in self._indices(start, stop):
+			scores += self.weights[index] * self.added(index, X)
+
+		return scores
+
+	def added(self, index: int, X: np.ndarray) -> np.ndarray:
+		"""Unweighted raw scores that tree ``index`` adds to the samples, one column per output."""
+		values = self.trees[index].predict(X)[:, :, 0]
+		output = self.outputs[index]
+		if output is None:
+			return values
+
+		added = np.zeros((len(X), len(self.base)))
+		added[:, output] = values[:, 0]
+
+		return added
+
+	def apply(self, X: np.ndarray, stop: int | None = None) -> np.ndarray:
+		"""Node that each sample reaches in each tree of the first ``stop`` rounds."""
+		indices = self._indices(0, stop)
+		leaves = [self.trees[index].apply(X) for index in indices]
+
+		return np.column_stack(leaves) if leaves else np.zeros((len(X), 0), dtype=np.int64)
+
+	def _indices(self, start: int, stop: int | None) -> range:
+		stop = self.n_rounds if stop is None else stop
+
+		return range(self.round_starts[start], self.round_starts[stop])

@@ -38,3 +38,39 @@ class Measure(Protocol):
 	def center(self, sides: np.ndarray, bounds: Bounds) -> np.ndarray:
 		"""Prediction of the first target for each side."""
 		...
+
+	def pair_scores(
+		self, left: np.ndarray, right: np.ndarray, directions: np.ndarray, bounds: Bounds
+	) -> np.ndarray:
+		"""Scores of both sides of each pair, -inf where the pair breaks its feature's direction."""
+		...
+
+	def children(
+		self, left: np.ndarray, right: np.ndarray, direction: int, bounds: Bounds
+	) -> tuple[Bounds, Bounds]:
+		"""Bounds of the two sides of a split on a feature with a ``direction``."""
+		...
+
+
+def scores_by_centers(
+	measure: Measure, left: np.ndarray, right: np.ndarray, directions: np.ndarray, bounds: Bounds
+) -> np.ndarray:
+	"""Scores of both sides of each pair, -inf where their centers leave the bounds or order."""
+	scores = measure.score(left, bounds) + measure.score(right, bounds)
+	constrained = directions != 0
+
+	allowed = ~constrained
+	allowed[constrained] = bounds.allows(
+		directions[constrained],
+		measure.center(left[constrained], bounds),
+		measure.center(right[constrained], bounds),
+	)
+
+	return np.where(allowed, scores, -np.inf)
+
+
+def children_by_centers(
+	measure: Measure, left: np.ndarray, right: np.ndarray, direction: int, bounds: Bounds
+) -> tuple[Bounds, Bounds]:
+	"""Bounds of the two sides of a split, which meet halfway between their centers."""
+	return bounds.children(direction, *measure.center(np.stack([left, right]), bounds))

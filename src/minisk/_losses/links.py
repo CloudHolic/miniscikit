@@ -1,0 +1,27 @@
+"""Links shared by several losses."""
+
+import numpy as np
+
+
+class IdentityLink:
+	"""Link of losses that predict their raw predictions themselves."""
+
+	def link(self, prediction: np.ndarray) -> np.ndarray:
+		"""Raw prediction that gives each prediction."""
+		return np.asarray(prediction, dtype=np.float64)
+
+	def inverse_link(self, raw: np.ndarray) -> np.ndarray:
+		"""Prediction given by each raw prediction."""
+		return np.asarray(raw, dtype=np.float64)
+
+
+class LogLink:
+	"""Link of losses that predict the exponential of their raw predictions."""
+
+	def link(self, prediction: np.ndarray) -> np.ndarray:
+		"""Raw prediction that gives each prediction."""
+		return np.log(prediction)
+
+	def inverse_link(self, raw: np.ndarray) -> np.ndarray:
+		"""Prediction given by each raw prediction."""
+		return np.exp(raw)

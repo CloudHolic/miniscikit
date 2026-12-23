@@ -1,7 +1,6 @@
 """Decision trees."""
 
 import math
-from collections.abc import Collection
 from typing import Literal, Self
 
 import numpy as np
@@ -12,7 +11,7 @@ from minisk._core.class_weights import ClassWeight, class_sample_weights
 from minisk._core.estimator import Estimator, LogProbabilityClassifier, Regressor
 from minisk._core.inputs import as_columns, as_matrix, as_nonnegative_weights
 from minisk._core.labels import as_class_codes
-from minisk._core.parameters import check_at_least, check_counts
+from minisk._core.parameters import check_at_least, check_choice, check_counts
 from minisk._core.random import Seed, as_generator
 from minisk._trees.absolute import AbsoluteMeasure
 from minisk._trees.candidates import TreeSplitRules
@@ -107,7 +106,7 @@ class _DecisionTree(Estimator):
 		categorical: np.ndarray | None,
 	) -> None:
 		n_samples, n_features = X.shape
-		_check_choice("splitter", self.splitter, ("best", "random"))
+		check_choice("splitter", self.splitter, ("best", "random"))
 
 		if categorical is not None and n_outputs > 1 and self.splitter == "best":
 			raise ValueError(
@@ -234,7 +233,7 @@ class DecisionTreeClassifier(LogProbabilityClassifier, _DecisionTree):
 	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Grow the tree that splits the samples into groups of purer classes."""
 		criteria = {"gini": Gini, "entropy": Entropy, "log_loss": Entropy}
-		_check_choice("criterion", self.criterion, criteria)
+		check_choice("criterion", self.criterion, criteria)
 
 		X = as_matrix(X, allow_nan=True)
 		classes, codes = as_class_codes(y)
@@ -313,7 +312,7 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Grow the tree that splits the samples into groups of closer targets."""
 		objectives = {"squared_error": SquaredError, "poisson": Poisson}
-		_check_choice("criterion", self.criterion, [*objectives, "absolute_error"])
+		check_choice("criterion", self.criterion, [*objectives, "absolute_error"])
 
 		X = as_matrix(X, allow_nan=True)
 		targets = as_columns(y).astype(np.float64)
@@ -344,11 +343,6 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 		values = self._leaf_values(X)[:, :, 0]
 
 		return values[:, 0] if self.n_outputs_ == 1 else values
-
-
-def _check_choice(name: str, value: object, choices: Collection[str]) -> None:
-	if value not in choices:
-		raise ValueError(f"{name} must be one of {', '.join(map(repr, choices))}, got {value!r}")
 
 
 def _check_poisson_targets(targets: np.ndarray, weights: np.ndarray) -> None:

@@ -1,0 +1,91 @@
+"""Rules of the split search: where thresholds lie, where missing values go and ties."""
+
+import numpy as np
+
+from minisk.extra.xgboost._data import Categories
+
+ALL_LEFT_GAP = np.float32(1e-6)
+
+
+class XGBSplitRules:
+	"""Split rules of the exact method on sorted values, or of the histogram methods."""
+
+	def __init__(self, has_missing: np.ndarray, *, exact: bool) -> None:
+		self.has_missing = has_missing
+		self.exact = exact
+
+	def threshold(self, low: float, high: float) -> float:
+		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""
+		low32 = np.float32(low)
+		if high == np.inf:
+			cut = low32 + (np.abs(low32) + ALL_LEFT_GAP)
+		else:
+			cut = (low32 + np.float32(high)) * np.float32(0.5)
+
+		# Values below the cut go left, so the stored threshold is the float32 just below it.
+		return float(max(np.nextafter(cut, np.float32(-np.inf)), low32))
+
+	def missing_go_to_left(self, feature: int, n_left: int, n_right: int) -> bool:
+		"""Whether missing values go left in a split on ``feature`` of a node that has none."""
+		return self.exact and not self.has_missing[feature]
+
+	def prefers_last(self, features: np.ndarray) -> np.ndarray:
+		"""Whether ties between the boundaries on each of ``features`` go to the largest one."""
+		if not self.exact:
+			return np.zeros(len(features), dtype=bool)
+
+		return ~self.has_missing[features]
+
+
+class XGBCategoryRules:
+	"""One category against the rest for few categories, else sets of the lowest or highest."""
+
+	def __init__(
+		self,
+		categories: Categories,
+		max_cat_to_onehot: int,
+		max_cat_threshold: int,
+		reg_lambda: float,
+		n_outputs: int,
+	) -> None:
+		self.one_hot = categories.counts < max_cat_to_onehot
+		self.max_cat_threshold = max_cat_threshold
+		self.reg_lambda = reg_lambda
+		self.n_outputs = n_outputs
+
+	def candidates(self, feature: int, sums: np.ndarray, missing: np.ndarray) -> np.ndarray:
+		"""Whether each category and, last, the missing values go left in each candidate."""
+		present = sums[:, 0] > 0
+
+		if self.one_hot[feature]:
+			# One category against the rest, with the missing values on either side.
+			sets = [
+				(np.array([category]), with_set)
+				for category in np.flatnonzero(present)
+				for with_set in (False, True)
+			]
+		else:
+			order = np.argsort(self._weights(sums), kind="stable")
+			sizes = range(1, min(self.max_cat_threshold - 1, len(order)) + 1)
+
+			# The lowest categories, or all but the highest with the missing values; a category
+			# that no sample in the node has takes its place in the order with the weight 0.
+			sets = [(order[:size], False) for size in sizes]
+			sets += [(order[: len(order) - size], True) for size in sizes]
+
+		# A category in the chosen set goes right and every other one goes left.
+		members = np.ones((len(sets), len(sums) + 1), dtype=bool)
+		for row, (chosen_set, with_set) in enumerate(sets):
+			members[row, chosen_set] = False
+			members[row, -1] = not with_set
+
+		return members
+
+	def _weights(self, sums: np.ndarray) -> np.ndarray:
+		"""Weight of the leaf of each category alone, 0 for one that no sample has."""
+		k = self.n_outputs
+		gradients, hessians = sums[:, 1 : 1 + k], sums[:, 1 + k :] + self.reg_lambda
+
+		return np.divide(
+			-gradients, hessians, out=np.zeros_like(gradients), where=hessians > 0
+		).sum(axis=1)

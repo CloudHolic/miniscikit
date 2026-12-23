@@ -3,6 +3,7 @@
 import numpy as np
 
 from minisk._trees.growth import NodeSummary
+from minisk._trees.measures import children_by_centers, scores_by_centers
 from minisk._trees.monotonic import Bounds
 from minisk._trees.objectives import Objective
 
@@ -60,3 +61,15 @@ class SumMeasure:
 	def center(self, sides: np.ndarray, bounds: Bounds) -> np.ndarray:
 		"""Prediction of the first target for each side."""
 		return self.objective.mean(sides, bounds)
+
+	def pair_scores(
+		self, left: np.ndarray, right: np.ndarray, directions: np.ndarray, bounds: Bounds
+	) -> np.ndarray:
+		"""Scores of both sides of each pair, -inf where the pair breaks its feature's direction."""
+		return scores_by_centers(self, left, right, directions, bounds)
+
+	def children(
+		self, left: np.ndarray, right: np.ndarray, direction: int, bounds: Bounds
+	) -> tuple[Bounds, Bounds]:
+		"""Bounds of the two sides of a split on a feature with a ``direction``."""
+		return children_by_centers(self, left, right, direction, bounds)

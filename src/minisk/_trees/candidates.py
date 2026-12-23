@@ -15,7 +15,7 @@ class SplitRules(Protocol):
 	"""Choices of a split search that differ between kinds of trees."""
 
 	def threshold(self, low: float, high: float) -> float:
-		"""Threshold stored for a split between the neighboring values ``low`` and ``high``."""
+		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""
 		...
 
 	def missing_go_to_left(self, feature: int, n_left: int, n_right: int) -> bool:
@@ -31,7 +31,10 @@ class TreeSplitRules:
 	"""Rules of the decision trees, with missing values sent to the child with more samples."""
 
 	def threshold(self, low: float, high: float) -> float:
-		"""Threshold stored for a split between the neighboring values ``low`` and ``high``."""
+		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""
+		if high == np.inf:
+			return np.inf
+
 		threshold = low / 2 + high / 2
 
 		return low if threshold >= high else threshold
@@ -97,18 +100,28 @@ class CandidateSplits:
 			& (measure.weight(left) >= self.min_weight_leaf)
 			& (measure.weight(right) >= self.min_weight_leaf)
 		)
-		constrained = allowed & (directions != 0)
-		allowed[constrained] = bounds.allows(
-			np.broadcast_to(directions, allowed.shape)[constrained],
-			measure.center(left[constrained], bounds),
-			measure.center(right[constrained], bounds),
-		)
-
-		scores = measure.score(left[allowed], bounds) + measure.score(right[allowed], bounds)
+		pairs = np.broadcast_to(directions, allowed.shape)[allowed]
 		gains = np.full(allowed.shape, -np.inf)
-		gains[allowed] = scores
+		gains[allowed] = measure.pair_scores(left[allowed], right[allowed], pairs, bounds)
 
 		return gains
+
+	def _best_candidate(
+		self, gains: np.ndarray, features: np.ndarray
+	) -> tuple[float, int, int] | None:
+		"""Score, row and column of the best of the ``gains``, one column per feature."""
+		# Each feature keeps its first maximum or, if it prefers so, its last;
+		# then the earliest feature with the largest one wins.
+		last = self.rules.prefers_last(features)
+		candidates = np.argmax(gains, axis=0)
+		if last.any():
+			candidates[last] = len(gains) - 1 - np.argmax(gains[::-1, last], axis=0)
+
+		column = int(np.argmax(gains[candidates, np.arange(len(features))]))
+		candidate = int(candidates[column])
+		score = float(gains[candidate, column])
+
+		return None if score == -np.inf else (score, candidate, column)
 
 	def _split(
 		self,
@@ -125,7 +138,7 @@ class CandidateSplits:
 		children = (bounds, bounds)
 		if direction != 0:
 			sides = self.measure.sides(rows, np.column_stack([left, ~left]))
-			children = bounds.children(direction, *self.measure.center(sides, bounds))
+			children = self.measure.children(sides[0], sides[1], direction, bounds)
 
 		return Split(
 			feature,

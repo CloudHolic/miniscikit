@@ -4,7 +4,7 @@ from typing import Protocol
 
 import numpy as np
 
-from minisk._trees.monotonic import Bounds
+from minisk._trees.monotonic import Bounds, Limit
 
 
 class Objective(Protocol):
@@ -26,8 +26,8 @@ class Objective(Protocol):
 		"""Mean of the first target in each node, counting the last class as 1 and others as 0."""
 		...
 
-	def clip(self, value: np.ndarray, lower: float, upper: float) -> np.ndarray:
-		"""Prediction ``value`` of one node with its mean kept within ``[lower, upper]``."""
+	def clip(self, value: np.ndarray, lower: Limit, upper: Limit) -> np.ndarray:
+		"""Prediction ``value`` of one node with its mean."""
 		...
 
 
@@ -54,7 +54,7 @@ class _Classification:
 	def mean(self, sums: np.ndarray, bounds: Bounds) -> np.ndarray:
 		return sums[..., -1] / sums[..., 0]
 
-	def clip(self, value: np.ndarray, lower: float, upper: float) -> np.ndarray:
+	def clip(self, value: np.ndarray, lower: Limit, upper: Limit) -> np.ndarray:
 		positive = value[0, -1]
 		if lower <= positive <= upper:
 			return value
@@ -99,7 +99,7 @@ class _Regression:
 	def mean(self, sums: np.ndarray, bounds: Bounds) -> np.ndarray:
 		return self._target_sums(sums)[..., 0] / sums[..., 0]
 
-	def clip(self, value: np.ndarray, lower: float, upper: float) -> np.ndarray:
+	def clip(self, value: np.ndarray, lower: Limit, upper: Limit) -> np.ndarray:
 		return np.clip(value, lower, upper)
 
 	def _target_sums(self, sums: np.ndarray) -> np.ndarray:

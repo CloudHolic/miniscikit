@@ -48,7 +48,7 @@ class SortedSplits(CandidateSplits):
 
 		score, column, low, high, missing_go_to_left = found
 		feature = int(features[column])
-		threshold = np.inf if high == np.inf else self.rules.threshold(low, high)
+		threshold = self.rules.threshold(low, high)
 		values = self.X[rows, feature]
 		left = values <= threshold
 		left[np.isnan(values)] = missing_go_to_left
@@ -133,22 +133,14 @@ class SortedSplits(CandidateSplits):
 			]
 		)
 
-		# Each feature keeps its first maximum or, if it prefers so, its last;
-		# then the earliest feature with the largest one wins.
-		last = self.rules.prefers_last(features)
-		candidates = np.argmax(gains, axis=0)
-		if last.any():
-			candidates[last] = len(gains) - 1 - np.argmax(gains[::-1, last], axis=0)
-
-		column = int(np.argmax(gains[candidates, np.arange(len(features))]))
-		candidate = int(candidates[column])
-		score = float(gains[candidate, column])
-		if score == -np.inf:
+		found = self._best_candidate(gains, features)
+		if found is None:
 			return None
 
+		score, candidate, column = found
 		kind, position = divmod(candidate, n_rows - 1)
 		if kind == 2:
-			# NaN alone on the right leaves every value on the left, below inf.
+			# With NaN alone on the right every value goes left, as if the next one were inf.
 			return score, column, float(values[n_present[column] - 1, column]), np.inf, False
 
 		low, high = float(values[position, column]), float(values[position + 1, column])
