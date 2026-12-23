@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from minisk._trees.monotonic import Bounds
 from minisk.extra.xgboost._data import Categories
 
 ALL_LEFT_GAP = np.float32(1e-6)
@@ -13,6 +14,19 @@ class XGBSplitRules:
 	def __init__(self, has_missing: np.ndarray, *, exact: bool) -> None:
 		self.has_missing = has_missing
 		self.exact = exact
+
+	@property
+	def reverse_first(self) -> bool:
+		"""Whether the boundaries with the missing values on the left are tried first."""
+		return False
+
+	def bin_counts(self, counts: np.ndarray, weights: np.ndarray) -> np.ndarray:
+		"""Number of samples to count in each bin from its samples and their weight."""
+		return counts
+
+	def allowed_boundaries(self, features: np.ndarray) -> np.ndarray | None:
+		"""Only boundary that each of ``features`` may split at, or None for all of them."""
+		return None
 
 	def threshold(self, low: float, high: float) -> float:
 		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""
@@ -53,9 +67,12 @@ class XGBCategoryRules:
 		self.reg_lambda = reg_lambda
 		self.n_outputs = n_outputs
 
-	def candidates(self, feature: int, sums: np.ndarray, missing: np.ndarray) -> np.ndarray:
+	def candidates(
+		self, feature: int, sums: np.ndarray, counts: np.ndarray, bounds: Bounds
+	) -> tuple[np.ndarray, Bounds]:
 		"""Whether each category and, last, the missing values go left in each candidate."""
-		present = sums[:, 0] > 0
+		categories = sums[:-1]
+		present = categories[:, 0] > 0
 
 		if self.one_hot[feature]:
 			# One category against the rest, with the missing values on either side.
@@ -65,7 +82,7 @@ class XGBCategoryRules:
 				for with_set in (False, True)
 			]
 		else:
-			order = np.argsort(self._weights(sums), kind="stable")
+			order = np.argsort(self._weights(categories), kind="stable")
 			sizes = range(1, min(self.max_cat_threshold - 1, len(order)) + 1)
 
 			# The lowest categories, or all but the highest with the missing values; a category
@@ -74,12 +91,12 @@ class XGBCategoryRules:
 			sets += [(order[: len(order) - size], True) for size in sizes]
 
 		# A category in the chosen set goes right and every other one goes left.
-		members = np.ones((len(sets), len(sums) + 1), dtype=bool)
+		members = np.ones((len(sets), len(sums)), dtype=bool)
 		for row, (chosen_set, with_set) in enumerate(sets):
 			members[row, chosen_set] = False
 			members[row, -1] = not with_set
 
-		return members
+		return members, bounds
 
 	def _weights(self, sums: np.ndarray) -> np.ndarray:
 		"""Weight of the leaf of each category alone, 0 for one that no sample has."""

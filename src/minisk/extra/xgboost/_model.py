@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._boosting.ensemble import TreeEnsemble
+from minisk._boosting.raw_scores import RawScores
 from minisk._core.estimator import Estimator
 from minisk._trees.growth import grow_greedy
 from minisk._trees.histogram import HistogramSplits
@@ -57,7 +58,6 @@ from minisk.extra.xgboost._parameters import (
 	warn_unused,
 )
 from minisk.extra.xgboost._pruning import prune_by_gain
-from minisk.extra.xgboost._raw_scores import RawScores
 from minisk.extra.xgboost._sampling import sample_rows
 from minisk.extra.xgboost._splits import XGBCategoryRules, XGBSplitRules
 

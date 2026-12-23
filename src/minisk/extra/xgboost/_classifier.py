@@ -45,6 +45,9 @@ class XGBClassifier(XGBBase, Classifier):
 			kind = "binary"
 		else:
 			classes = np.unique(labels)
+			if len(classes) < 2:
+				raise ValueError(f"y has only one class ({classes[0]}), but at least 2 are needed")
+
 			expected = np.arange(len(classes))
 			if not np.array_equal(classes, expected):
 				raise ValueError(

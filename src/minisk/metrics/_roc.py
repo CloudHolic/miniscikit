@@ -9,6 +9,7 @@ from numpy.typing import ArrayLike
 
 from minisk._core.inputs import as_columns, as_weights
 from minisk._core.labels import as_labels
+from minisk._core.roc import ranked_totals
 from minisk.exceptions import UndefinedMetricWarning
 
 
@@ -133,12 +134,7 @@ def _weighted_mean(areas: np.ndarray, weights: np.ndarray) -> float:
 
 def _area(positive: np.ndarray, scores: np.ndarray, weights: np.ndarray, limit: float) -> float:
 	"""The area of a binary problem up to the false positive rate ``limit``."""
-	order = np.argsort(-scores)
-
-	# Samples with equal scores cannot be separated, so the curve only has a point after the last.
-	is_last = np.append(np.diff(scores[order]) != 0, True)
-	true_positives = np.cumsum((weights * positive)[order])[is_last]
-	false_positives = np.cumsum((weights * ~positive)[order])[is_last]
+	true_positives, false_positives = ranked_totals(positive, scores, weights)
 
 	if true_positives[-1] == 0 or false_positives[-1] == 0:
 		warnings.warn(
@@ -148,8 +144,8 @@ def _area(positive: np.ndarray, scores: np.ndarray, weights: np.ndarray, limit: 
 		)
 		return np.nan
 
-	tpr = np.append(0, true_positives / true_positives[-1])
-	fpr = np.append(0, false_positives / false_positives[-1])
+	tpr = true_positives / true_positives[-1]
+	fpr = false_positives / false_positives[-1]
 	inside = fpr <= limit
 	area = np.trapezoid(
 		np.append(tpr[inside], np.interp(limit, fpr, tpr)), np.append(fpr[inside], limit)

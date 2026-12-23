@@ -70,6 +70,10 @@ class CandidateSplits:
 		self.directions = directions
 		self.gap = X.dtype.type(MIN_GAP)
 
+	def root(self) -> Bounds:
+		"""Condition of the root."""
+		return self.measure.root()
+
 	def summary(self, rows: np.ndarray, bounds: Bounds) -> NodeSummary:
 		"""Summary of the node holding ``rows``."""
 		return self.measure.summary(rows, bounds)
@@ -100,28 +104,29 @@ class CandidateSplits:
 			& (measure.weight(left) >= self.min_weight_leaf)
 			& (measure.weight(right) >= self.min_weight_leaf)
 		)
-		pairs = np.broadcast_to(directions, allowed.shape)[allowed]
 		gains = np.full(allowed.shape, -np.inf)
-		gains[allowed] = measure.pair_scores(left[allowed], right[allowed], pairs, bounds)
+		gains[allowed] = measure.pair_scores(
+			left[allowed],
+			right[allowed],
+			np.broadcast_to(n_left, allowed.shape)[allowed],
+			np.broadcast_to(n_right, allowed.shape)[allowed],
+			np.broadcast_to(directions, allowed.shape)[allowed],
+			bounds,
+		)
 
 		return gains
 
-	def _best_candidate(
+	def _best_candidates(
 		self, gains: np.ndarray, features: np.ndarray
-	) -> tuple[float, int, int] | None:
-		"""Score, row and column of the best of the ``gains``, one column per feature."""
-		# Each feature keeps its first maximum or, if it prefers so, its last;
-		# then the earliest feature with the largest one wins.
+	) -> tuple[np.ndarray, np.ndarray]:
+		"""Score and row of the best of the ``gains`` in each column, one column per feature."""
+		# Each feature keeps its first maximum or, if it prefers so, its last.
 		last = self.rules.prefers_last(features)
 		candidates = np.argmax(gains, axis=0)
 		if last.any():
 			candidates[last] = len(gains) - 1 - np.argmax(gains[::-1, last], axis=0)
 
-		column = int(np.argmax(gains[candidates, np.arange(len(features))]))
-		candidate = int(candidates[column])
-		score = float(gains[candidate, column])
-
-		return None if score == -np.inf else (score, candidate, column)
+		return gains[candidates, np.arange(len(features))], candidates
 
 	def _split(
 		self,
@@ -130,15 +135,13 @@ class CandidateSplits:
 		missing_go_to_left: bool,
 		rows: np.ndarray,
 		left: np.ndarray,
+		counts: tuple[int, int],
 		bounds: Bounds,
 		score: float,
 		categories: np.ndarray | None = None,
 	) -> Split:
 		direction = int(self.directions[feature])
-		children = (bounds, bounds)
-		if direction != 0:
-			sides = self.measure.sides(rows, np.column_stack([left, ~left]))
-			children = self.measure.children(sides[0], sides[1], direction, bounds)
+		children = self.measure.children(rows, left, *counts, direction, bounds)
 
 		return Split(
 			feature,

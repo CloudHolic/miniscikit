@@ -1,9 +1,12 @@
 """Search for the best split by sorting the samples of a node on each feature."""
 
+from collections.abc import Callable
+from functools import partial
+
 import numpy as np
 
 from minisk._trees.candidates import CandidateSplits
-from minisk._trees.growth import Split
+from minisk._trees.growth import FeatureBests, Split
 from minisk._trees.monotonic import Bounds
 from minisk._trees.structure import N_CATEGORIES
 
@@ -13,52 +16,59 @@ BATCH_SIZE = 2**20
 class SortedSplits(CandidateSplits):
 	"""Split search that tries every boundary between sorted values or ranked categories."""
 
-	def best(self, rows: np.ndarray, features: np.ndarray, bounds: Bounds) -> Split | None:
-		"""Split with the largest gain on one of ``features``, the first of them on ties."""
+	def bests(self, rows: np.ndarray, features: np.ndarray, bounds: Bounds) -> FeatureBests:
+		"""Best split on each of ``features``."""
+		scores = np.full(len(features), -np.inf)
+		makers: dict[int, Callable[[], Split]] = {}
 		if len(rows) < 2 * self.min_samples_leaf:
-			return None
+			return FeatureBests(features, scores, lambda column: makers[column]())
 
 		categorical = self.n_categories[features] > 0
-		numeric = features[~categorical]
+		numeric = np.flatnonzero(~categorical)
 		batch = max(1, BATCH_SIZE // (len(rows) * self.measure.width))
-		found = [
-			self._best_numeric(rows, numeric[start : start + batch], bounds)
-			for start in range(0, len(numeric), batch)
-		]
-		found += [
-			self._best_categorical(rows, int(feature), bounds) for feature in features[categorical]
-		]
+		for start in range(0, len(numeric), batch):
+			columns = numeric[start : start + batch]
+			found = self._best_numeric(rows, features[columns], bounds)
+			for column, (score, make) in zip(columns.tolist(), found, strict=True):
+				scores[column], makers[column] = score, make
 
-		candidates = [candidate for candidate in found if candidate is not None]
-		if not candidates:
-			return None
+		for column in np.flatnonzero(categorical).tolist():
+			scores[column], makers[column] = self._best_categorical(
+				rows, int(features[column]), bounds
+			)
 
-		position = {int(feature): index for index, feature in enumerate(features)}
-		_, split = max(candidates, key=lambda pair: (pair[0], -position[pair[1].feature]))
-
-		return split
+		return FeatureBests(features, scores, lambda column: makers[column]())
 
 	def _best_numeric(
 		self, rows: np.ndarray, features: np.ndarray, bounds: Bounds
-	) -> tuple[float, Split] | None:
+	) -> list[tuple[float, Callable[[], Split]]]:
 		values = self.X[np.ix_(rows, features)]
-		found = self._best_boundary(rows, values, features, bounds)
-		if found is None:
-			return None
+		scores, boundary = self._best_boundaries(rows, values, features, bounds)
 
-		score, column, low, high, missing_go_to_left = found
-		feature = int(features[column])
-		threshold = self.rules.threshold(low, high)
-		values = self.X[rows, feature]
-		left = values <= threshold
-		left[np.isnan(values)] = missing_go_to_left
-		split = self._split(feature, threshold, missing_go_to_left, rows, left, bounds, score)
+		def make(column: int) -> Split:
+			low, high, missing_go_to_left = boundary(column)
+			feature = int(features[column])
+			threshold = self.rules.threshold(low, high)
+			values = self.X[rows, feature]
+			left = values <= threshold
+			left[np.isnan(values)] = missing_go_to_left
 
-		return score, split
+			return self._split(
+				feature,
+				threshold,
+				missing_go_to_left,
+				rows,
+				left,
+				_counts(left),
+				bounds,
+				float(scores[column]),
+			)
+
+		return [(float(scores[column]), partial(make, column)) for column in range(len(features))]
 
 	def _best_categorical(
 		self, rows: np.ndarray, feature: int, bounds: Bounds
-	) -> tuple[float, Split] | None:
+	) -> tuple[float, Callable[[], Split]]:
 		n_categories = int(self.n_categories[feature])
 		values = self.X[rows, feature]
 		present = ~np.isnan(values)
@@ -78,32 +88,41 @@ class SortedSplits(CandidateSplits):
 
 		column = np.full(len(rows), np.nan)
 		column[present] = ranks[codes]
-
-		found = self._best_boundary(rows, column[:, np.newaxis], np.array([feature]), bounds)
-		if found is None:
-			return None
-
-		score, _, low, _, missing_go_to_left = found
-		last = ranked[int(low)]
-
-		position = np.empty(n_categories, dtype=np.intp)
-		position[order] = np.arange(n_categories)
-
-		categories = np.zeros(N_CATEGORIES, dtype=bool)
-		categories[:n_categories] = position <= position[last]
-
-		left = np.full(len(rows), missing_go_to_left)
-		left[present] = categories[codes]
-		split = self._split(
-			feature, -np.inf, missing_go_to_left, rows, left, bounds, score, categories
+		scores, boundary = self._best_boundaries(
+			rows, column[:, np.newaxis], np.array([feature]), bounds
 		)
+		score = float(scores[0])
 
-		return score, split
+		def make() -> Split:
+			low, _, missing_go_to_left = boundary(0)
+			last = ranked[int(low)]
+			position = np.empty(n_categories, dtype=np.intp)
+			position[order] = np.arange(n_categories)
 
-	def _best_boundary(
+			categories = np.zeros(N_CATEGORIES, dtype=bool)
+			categories[:n_categories] = position <= position[last]
+
+			left = np.full(len(rows), missing_go_to_left)
+			left[present] = categories[codes]
+
+			return self._split(
+				feature,
+				-np.inf,
+				missing_go_to_left,
+				rows,
+				left,
+				_counts(left),
+				bounds,
+				score,
+				categories,
+			)
+
+		return score, make
+
+	def _best_boundaries(
 		self, rows: np.ndarray, values: np.ndarray, features: np.ndarray, bounds: Bounds
-	) -> tuple[float, int, float, float, bool] | None:
-		"""Score, column, the values on each side and the side of NaN of the best boundary."""
+	) -> tuple[np.ndarray, Callable[[int], tuple[float, float, bool]]]:
+		"""Score of the best boundary of each column, and its neighboring values and side of NaN."""
 		order = np.argsort(values, axis=0, kind="stable")
 		values = np.take_along_axis(values, order, axis=0)
 
@@ -132,23 +151,28 @@ class SortedSplits(CandidateSplits):
 				for (left, right), (n_left, n_right, allowed) in zip(sides, counts, strict=True)
 			]
 		)
+		scores, candidates = self._best_candidates(gains, features)
 
-		found = self._best_candidate(gains, features)
-		if found is None:
-			return None
+		def found(column: int) -> tuple[float, float, bool]:
+			kind, position = divmod(int(candidates[column]), n_rows - 1)
+			if kind == 2:
+				# With NaN alone on the right every value goes left, as if the next one were inf.
+				return float(values[n_present[column] - 1, column]), np.inf, False
 
-		score, candidate, column = found
-		kind, position = divmod(candidate, n_rows - 1)
-		if kind == 2:
-			# With NaN alone on the right every value goes left, as if the next one were inf.
-			return score, column, float(values[n_present[column] - 1, column]), np.inf, False
+			low, high = float(values[position, column]), float(values[position + 1, column])
+			n_left = position + 1
+			missing_go_to_left = (
+				kind == 1
+				if has_missing[column]
+				else self.rules.missing_go_to_left(int(features[column]), n_left, n_rows - n_left)
+			)
 
-		low, high = float(values[position, column]), float(values[position + 1, column])
-		n_left = position + 1
-		missing_go_to_left = (
-			kind == 1
-			if has_missing[column]
-			else self.rules.missing_go_to_left(int(features[column]), n_left, n_rows - n_left)
-		)
+			return low, high, missing_go_to_left
 
-		return score, column, low, high, missing_go_to_left
+		return scores, found
+
+
+def _counts(left: np.ndarray) -> tuple[int, int]:
+	n_left = int(left.sum())
+
+	return n_left, len(left) - n_left

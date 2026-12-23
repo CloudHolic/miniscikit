@@ -13,6 +13,10 @@ class Measure(Protocol):
 
 	width: int
 
+	def root(self) -> Bounds:
+		"""Condition of the root."""
+		...
+
 	def summary(self, rows: np.ndarray, bounds: Bounds) -> NodeSummary:
 		"""Summary of the node holding ``rows``."""
 		...
@@ -40,15 +44,27 @@ class Measure(Protocol):
 		...
 
 	def pair_scores(
-		self, left: np.ndarray, right: np.ndarray, directions: np.ndarray, bounds: Bounds
+		self,
+		left: np.ndarray,
+		right: np.ndarray,
+		n_left: np.ndarray,
+		n_right: np.ndarray,
+		directions: np.ndarray,
+		bounds: Bounds,
 	) -> np.ndarray:
 		"""Scores of both sides of each pair, -inf where the pair breaks its feature's direction."""
 		...
 
 	def children(
-		self, left: np.ndarray, right: np.ndarray, direction: int, bounds: Bounds
+		self,
+		rows: np.ndarray,
+		left: np.ndarray,
+		n_left: int,
+		n_right: int,
+		direction: int,
+		bounds: Bounds,
 	) -> tuple[Bounds, Bounds]:
-		"""Bounds of the two sides of a split on a feature with a ``direction``."""
+		"""Conditions of the rows on each side of a split on a feature with a ``direction``."""
 		...
 
 
@@ -70,7 +86,12 @@ def scores_by_centers(
 
 
 def children_by_centers(
-	measure: Measure, left: np.ndarray, right: np.ndarray, direction: int, bounds: Bounds
+	measure: Measure, rows: np.ndarray, left: np.ndarray, direction: int, bounds: Bounds
 ) -> tuple[Bounds, Bounds]:
 	"""Bounds of the two sides of a split, which meet halfway between their centers."""
-	return bounds.children(direction, *measure.center(np.stack([left, right]), bounds))
+	if direction == 0:
+		return bounds, bounds
+
+	sides = measure.sides(rows, np.column_stack([left, ~left]))
+
+	return bounds.children(direction, *measure.center(sides, bounds))

@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from minisk._trees.growth import NodeContext, NodeSummary
+from minisk._trees.growth import Choice, FeatureBests, NodeContext, NodeSummary, Split, first_best
+from minisk._trees.monotonic import Bounds
 from minisk.extra.xgboost._features import FeatureSampler
 
 MIN_GAIN = 1e-6
@@ -40,6 +41,10 @@ class XGBGrowthRules:
 		"""Features to search for a split of ``node``, in the order that settles ties."""
 		return self.sampler.features(node, rng)
 
+	def choose(self, node: NodeContext, rows: np.ndarray, bests: FeatureBests) -> Choice:
+		"""Feature to split ``node`` on among its best splits."""
+		return first_best(node, bests)
+
 	def accepts(
 		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
 	) -> bool:
@@ -48,6 +53,12 @@ class XGBGrowthRules:
 
 	def priority(
 		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
-	) -> float:
+	) -> tuple[float, int]:
 		"""Key of the split of ``node``, the lowest first and the earliest node on ties."""
-		return -gain if self.lossguide else 0.0
+		return (-gain if self.lossguide else 0.0), 0
+
+	def after_split(
+		self, parent: NodeContext, split: Split, children: tuple[NodeContext, NodeContext]
+	) -> dict[int, Bounds]:
+		"""New conditions of the open leaves, by number, to search again after a split."""
+		return {}

@@ -1,32 +1,64 @@
 """Search for the best split among the boundaries between the bins of each feature."""
 
-from typing import Protocol
+from collections.abc import Callable
+from functools import partial
+from typing import NamedTuple, Protocol
 
 import numpy as np
 
 from minisk._trees.candidates import CandidateSplits, SplitRules
-from minisk._trees.growth import Split
+from minisk._trees.growth import FeatureBests, Split
 from minisk._trees.monotonic import Bounds
 from minisk._trees.sums import SumMeasure
+
+
+class HistogramRules(SplitRules, Protocol):
+	"""Choices of a split search on bins that differ between kinds of trees."""
+
+	@property
+	def reverse_first(self) -> bool:
+		"""Whether the boundaries with the missing values on the left are tried first."""
+		...
+
+	def bin_counts(self, counts: np.ndarray, weights: np.ndarray) -> np.ndarray:
+		"""Number of samples to count in each bin from its samples and their weight."""
+		...
+
+	def allowed_boundaries(self, features: np.ndarray) -> np.ndarray | None:
+		"""Only boundary that each of ``features`` may split at, or None for all of them."""
+		...
 
 
 class CategoryRules(Protocol):
 	"""Choices of the candidate splits on a categorical feature."""
 
-	def candidates(self, feature: int, sums: np.ndarray, missing: np.ndarray) -> np.ndarray:
+	def candidates(
+		self, feature: int, sums: np.ndarray, counts: np.ndarray, bounds: Bounds
+	) -> tuple[np.ndarray, Bounds]:
 		"""Whether each category and, last, the missing values go left in each candidate."""
 		...
 
 
+class _Scan(NamedTuple):
+	"""Sides of the candidates of one way to place the missing values, one row per feature."""
+
+	left: np.ndarray
+	right: np.ndarray
+	n_right: np.ndarray
+	allowed: np.ndarray
+
+
 class HistogramSplits(CandidateSplits):
 	"""Split search that adds up the statistics of each bin and tries the boundaries between."""
+
+	rules: HistogramRules
 
 	def __init__(
 		self,
 		codes: np.ndarray,
 		thresholds: list[np.ndarray],
 		measure: SumMeasure,
-		rules: SplitRules,
+		rules: HistogramRules,
 		min_samples_leaf: int,
 		min_weight_leaf: float,
 		n_categories: np.ndarray,
@@ -36,6 +68,7 @@ class HistogramSplits(CandidateSplits):
 		super().__init__(
 			codes, measure, rules, min_samples_leaf, min_weight_leaf, n_categories, directions
 		)
+		self.rules = rules
 		self.sums = measure
 		self.category_rules = category_rules
 		self.n_columns = int(n_categories.max()) + 1
@@ -52,165 +85,182 @@ class HistogramSplits(CandidateSplits):
 
 		return slots.max(axis=0) > slots.min(axis=0)
 
-	def best(self, rows: np.ndarray, features: np.ndarray, bounds: Bounds) -> Split | None:
-		"""Split with the largest gain on one of ``features``, the first of them on ties."""
+	def bests(self, rows: np.ndarray, features: np.ndarray, bounds: Bounds) -> FeatureBests:
+		"""Best split on each of ``features``."""
+		scores = np.full(len(features), -np.inf)
+		makers: dict[int, Callable[[], Split]] = {}
 		if len(rows) < 2 * self.min_samples_leaf:
-			return None
+			return FeatureBests(features, scores, lambda column: makers[column]())
 
-		bins, counts = self._histograms(rows, features)
+		bins, present = self._histograms(rows, features)
+		counts = self.rules.bin_counts(present, self.measure.weight(bins))
 		categorical = self.n_categories[features] > 0
 		numeric = np.flatnonzero(~categorical)
 
-		found = []
 		if len(numeric):
-			found.append(
-				self._best_numeric(rows, features[numeric], bins[numeric], counts[numeric], bounds)
+			found = self._best_numeric(
+				rows, features[numeric], bins[numeric], present[numeric], counts[numeric], bounds
 			)
-		found += [
-			self._best_categorical(
+			for column, (score, make) in zip(numeric.tolist(), found, strict=True):
+				scores[column], makers[column] = score, make
+
+		for column in np.flatnonzero(categorical).tolist():
+			found = self._best_categorical(
 				rows, int(features[column]), bins[column], counts[column], bounds
 			)
-			for column in np.flatnonzero(categorical)
-		]
+			if found is not None:
+				scores[column], makers[column] = found
 
-		candidates = [candidate for candidate in found if candidate is not None]
-		if not candidates:
-			return None
-
-		position = {int(feature): index for index, feature in enumerate(features)}
-		_, split = max(candidates, key=lambda pair: (pair[0], -position[pair[1].feature]))
-
-		return split
+		return FeatureBests(features, scores, lambda column: makers[column]())
 
 	def _best_numeric(
 		self,
 		rows: np.ndarray,
 		features: np.ndarray,
 		bins: np.ndarray,
+		present: np.ndarray,
 		counts: np.ndarray,
 		bounds: Bounds,
-	) -> tuple[float, Split] | None:
-		missing, missing_counts = bins[:, -1], counts[:, -1]
-		present, present_counts = bins[:, :-1], counts[:, :-1]
+	) -> list[tuple[float, Callable[[], Split]]]:
+		n_rows, n_boundaries = len(rows), self.n_slots - 2
+		missing, values = bins[:, -1], bins[:, :-1]
 
 		# Sums on each side of a boundary come from separate passes to keep them exact.
-		ahead = np.cumsum(present, axis=1)
-		behind = np.cumsum(present[:, ::-1], axis=1)[:, ::-1]
-		n_ahead = np.cumsum(present_counts, axis=1)
-		n_behind = np.cumsum(present_counts[:, ::-1], axis=1)[:, ::-1]
-
+		ahead = np.cumsum(values, axis=1)
+		behind = np.cumsum(values[:, ::-1], axis=1)[:, ::-1]
 		left, right = ahead[:, :-1], behind[:, 1:]
-		n_left, n_right = n_ahead[:, :-1], n_behind[:, 1:]
-		n_missing, n_present = missing_counts, n_ahead[:, -1]
-		has_missing = n_missing > 0
-		inside = np.arange(self.n_slots - 2) < (self.n_bins[features] - 1)[:, np.newaxis]
+		n_missing = counts[:, -1:]
+		n_behind = np.cumsum(counts[:, -2:0:-1], axis=1)[:, ::-1]
 
-		# In the order of the scans: up the bins with the missing values on the right, ending with
-		# them alone there, then down the bins with them on the left.
-		sides = [
-			(left, right + missing[:, np.newaxis]),
-			(ahead[:, -1:], missing[:, np.newaxis]),
-			(left[:, ::-1] + missing[:, np.newaxis], right[:, ::-1]),
-		]
-		counts_by_kind = [
-			(n_left, n_right + n_missing[:, np.newaxis], inside),
-			(
-				n_present[:, np.newaxis],
-				n_missing[:, np.newaxis],
-				(has_missing & (n_present > 0))[:, np.newaxis],
+		# Which candidates exist depends on the samples, the counts that judge them on the rules.
+		has_missing = present[:, -1] > 0
+		has_present = present[:, :-1].sum(axis=1) > 0
+		inside = np.arange(n_boundaries) < (self.n_bins[features] - 1)[:, np.newaxis]
+		allowed_boundaries = self.rules.allowed_boundaries(features)
+		if allowed_boundaries is not None:
+			inside &= np.arange(n_boundaries) == allowed_boundaries[:, np.newaxis]
+
+		# The missing values go right, alone on the right, or left with the bins in reverse.
+		reverse_first = self.rules.reverse_first
+		missing_left = inside if reverse_first else inside & has_missing[:, np.newaxis]
+		missing_right = inside & has_missing[:, np.newaxis] if reverse_first else inside
+		scans = {
+			0: _Scan(left, right + missing[:, np.newaxis], n_behind + n_missing, missing_right),
+			1: _Scan(
+				ahead[:, -1:],
+				missing[:, np.newaxis],
+				n_missing,
+				(has_missing & has_present)[:, np.newaxis],
 			),
-			(
-				n_left[:, ::-1] + n_missing[:, np.newaxis],
-				n_right[:, ::-1],
-				inside[:, ::-1] & has_missing[:, np.newaxis],
+			2: _Scan(
+				left[:, ::-1] + missing[:, np.newaxis],
+				right[:, ::-1],
+				n_behind[:, ::-1],
+				missing_left[:, ::-1],
 			),
-		]
+		}
+		order = (2, 0, 1) if reverse_first else (0, 1, 2)
 		directions = self.directions[features]
 		gains = np.concatenate(
 			[
 				self._gains(
-					np.swapaxes(side_left, 0, 1),
-					np.swapaxes(side_right, 0, 1),
-					count_left.T,
-					count_right.T,
-					allowed.T,
+					np.swapaxes(scans[kind].left, 0, 1),
+					np.swapaxes(scans[kind].right, 0, 1),
+					(n_rows - scans[kind].n_right).T,
+					scans[kind].n_right.T,
+					scans[kind].allowed.T,
 					directions,
 					bounds,
 				)
-				for (side_left, side_right), (count_left, count_right, allowed) in zip(
-					sides, counts_by_kind, strict=True
-				)
+				for kind in order
 			]
 		)
+		scores, candidates = self._best_candidates(gains, features)
+		starts = np.cumsum([0] + [scans[kind].allowed.shape[1] for kind in order])
 
-		found = self._best_candidate(gains, features)
-		if found is None:
-			return None
+		def make(column: int) -> Split:
+			candidate = int(candidates[column])
+			section = int(np.searchsorted(starts, candidate, side="right")) - 1
+			kind, position = order[section], candidate - int(starts[section])
+			feature = int(features[column])
+			n_right = int(scans[kind].n_right[column, position])
 
-		score, candidate, column = found
-		feature = int(features[column])
-		n_boundaries = self.n_slots - 2
-		kind = 0 if candidate < n_boundaries else 1 if candidate == n_boundaries else 2
-		boundary = candidate if kind == 0 else 2 * n_boundaries - candidate
-		codes = self.X[rows, feature]
+			if kind == 1:
+				boundary, missing_go_to_left = int(self.n_bins[feature]) - 1, False
+			else:
+				boundary = position if kind == 0 else n_boundaries - 1 - position
+				missing_go_to_left = (
+					kind == 2
+					if has_missing[column]
+					else self.rules.missing_go_to_left(feature, n_rows - n_right, n_right)
+				)
 
-		if kind == 1:
-			boundary, missing_go_to_left = int(self.n_bins[feature]) - 1, False
-		elif has_missing[column]:
-			missing_go_to_left = kind == 2
-		else:
-			left_count = int(n_left[column, boundary])
-			missing_go_to_left = self.rules.missing_go_to_left(
-				feature, left_count, len(rows) - left_count
+			codes = self.X[rows, feature]
+			left_rows = codes <= boundary
+			left_rows[codes == self.n_bins[feature]] = missing_go_to_left
+			threshold = float(self.thresholds[feature][boundary])
+
+			return self._split(
+				feature,
+				threshold,
+				missing_go_to_left,
+				rows,
+				left_rows,
+				(n_rows - n_right, n_right),
+				bounds,
+				float(scores[column]),
 			)
 
-		left_rows = codes <= boundary
-		left_rows[codes == self.n_bins[feature]] = missing_go_to_left
-		threshold = float(self.thresholds[feature][boundary])
-		split = self._split(feature, threshold, missing_go_to_left, rows, left_rows, bounds, score)
-
-		return score, split
+		return [(float(scores[column]), partial(make, column)) for column in range(len(features))]
 
 	def _best_categorical(
 		self, rows: np.ndarray, feature: int, bins: np.ndarray, counts: np.ndarray, bounds: Bounds
-	) -> tuple[float, Split] | None:
+	) -> tuple[float, Callable[[], Split]] | None:
 		n_categories = int(self.n_categories[feature])
 		sums = np.vstack([bins[:n_categories], bins[-1:]])
-		n_rows = np.concatenate([counts[:n_categories], counts[-1:]])
-		members = self.category_rules.candidates(feature, sums[:-1], sums[-1])
+		n_samples = np.concatenate([counts[:n_categories], counts[-1:]])
+		members, condition = self.category_rules.candidates(feature, sums, n_samples, bounds)
 		if not len(members):
 			return None
 
-		left, right = members @ sums, ~members @ sums
-		n_left, n_right = members @ n_rows, ~members @ n_rows
+		n_rows = len(rows)
+		n_right = ~members @ n_samples
 		gains = self._gains(
-			left[:, np.newaxis],
-			right[:, np.newaxis],
-			n_left[:, np.newaxis],
+			(members @ sums)[:, np.newaxis],
+			(~members @ sums)[:, np.newaxis],
+			(n_rows - n_right)[:, np.newaxis],
 			n_right[:, np.newaxis],
 			np.ones((len(members), 1), dtype=bool),
 			self.directions[[feature]],
-			bounds,
+			condition,
 		)
+		scores, candidates = self._best_candidates(gains, np.array([feature]))
+		score, candidate = float(scores[0]), int(candidates[0])
 
-		found = self._best_candidate(gains, np.array([feature]))
-		if found is None:
-			return None
+		def make() -> Split:
+			chosen = members[candidate]
+			missing_go_to_left = bool(chosen[-1])
 
-		score, candidate, _ = found
-		chosen = members[candidate]
-		missing_go_to_left = bool(chosen[-1])
+			# Columns past the categories of the feature, such as one for unseen values, go left.
+			categories = np.ones(self.n_columns, dtype=bool)
+			categories[:n_categories] = chosen[:-1]
+			codes = self.X[rows, feature]
+			left_rows = chosen[np.minimum(codes, n_categories)]
+			counts = (n_rows - int(n_right[candidate]), int(n_right[candidate]))
 
-		# Columns past the categories of the feature, such as one for values never seen, go left.
-		categories = np.ones(self.n_columns, dtype=bool)
-		categories[:n_categories] = chosen[:-1]
-		codes = self.X[rows, feature]
-		left_rows = chosen[np.minimum(codes, n_categories)]
-		split = self._split(
-			feature, -np.inf, missing_go_to_left, rows, left_rows, bounds, score, categories
-		)
+			return self._split(
+				feature,
+				-np.inf,
+				missing_go_to_left,
+				rows,
+				left_rows,
+				counts,
+				condition,
+				score,
+				categories,
+			)
 
-		return score, split
+		return score, make
 
 	def _histograms(self, rows: np.ndarray, features: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 		"""Sums of the statistics and counts of the samples in each slot of each feature."""

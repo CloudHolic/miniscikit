@@ -16,6 +16,10 @@ class SumMeasure:
 		self.objective = objective
 		self.width = statistics.shape[1]
 
+	def root(self) -> Bounds:
+		"""Condition of the root."""
+		return Bounds()
+
 	def summary(self, rows: np.ndarray, bounds: Bounds) -> NodeSummary:
 		"""Summary of the node holding ``rows``."""
 		sums = self.statistics[rows].sum(axis=0)
@@ -63,13 +67,25 @@ class SumMeasure:
 		return self.objective.mean(sides, bounds)
 
 	def pair_scores(
-		self, left: np.ndarray, right: np.ndarray, directions: np.ndarray, bounds: Bounds
+		self,
+		left: np.ndarray,
+		right: np.ndarray,
+		n_left: np.ndarray,
+		n_right: np.ndarray,
+		directions: np.ndarray,
+		bounds: Bounds,
 	) -> np.ndarray:
 		"""Scores of both sides of each pair, -inf where the pair breaks its feature's direction."""
 		return scores_by_centers(self, left, right, directions, bounds)
 
 	def children(
-		self, left: np.ndarray, right: np.ndarray, direction: int, bounds: Bounds
+		self,
+		rows: np.ndarray,
+		left: np.ndarray,
+		n_left: int,
+		n_right: int,
+		direction: int,
+		bounds: Bounds,
 	) -> tuple[Bounds, Bounds]:
-		"""Bounds of the two sides of a split on a feature with a ``direction``."""
-		return children_by_centers(self, left, right, direction, bounds)
+		"""Conditions of the rows on each side of a split on a feature with a ``direction``."""
+		return children_by_centers(self, rows, left, direction, bounds)

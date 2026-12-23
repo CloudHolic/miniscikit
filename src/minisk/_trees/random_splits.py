@@ -3,7 +3,7 @@
 import numpy as np
 
 from minisk._trees.candidates import CandidateSplits, SplitRules
-from minisk._trees.growth import Split
+from minisk._trees.growth import FeatureBests, Split
 from minisk._trees.measures import Measure
 from minisk._trees.monotonic import Bounds
 from minisk._trees.structure import N_CATEGORIES
@@ -30,8 +30,8 @@ class RandomSplits(CandidateSplits):
 		)
 		self.rng = rng
 
-	def best(self, rows: np.ndarray, features: np.ndarray, bounds: Bounds) -> Split | None:
-		"""Split with the largest gain on one of ``features``, the first of them on ties."""
+	def bests(self, rows: np.ndarray, features: np.ndarray, bounds: Bounds) -> FeatureBests:
+		"""Best split on each of ``features``, which is the one drawn for it."""
 		drawn = [
 			self._draw_categorical(rows, feature)
 			if self.n_categories[feature] > 0
@@ -51,16 +51,24 @@ class RandomSplits(CandidateSplits):
 			self.directions[features],
 			bounds,
 		)
-		chosen = int(np.argmax(gains))
-		if gains[chosen] == -np.inf:
-			return None
 
-		threshold, missing_go_to_left, left, categories = drawn[chosen]
-		feature, score = int(features[chosen]), float(gains[chosen])
+		def split(column: int) -> Split:
+			threshold, missing_go_to_left, left, categories = drawn[column]
+			counts = int(n_left[column]), int(n_right[column])
 
-		return self._split(
-			feature, threshold, missing_go_to_left, rows, left, bounds, score, categories
-		)
+			return self._split(
+				int(features[column]),
+				threshold,
+				missing_go_to_left,
+				rows,
+				left,
+				counts,
+				bounds,
+				float(gains[column]),
+				categories,
+			)
+
+		return FeatureBests(features, gains, split)
 
 	def _draw_numeric(self, rows: np.ndarray, feature: int) -> _Candidate:
 		values = self.X[rows, feature]

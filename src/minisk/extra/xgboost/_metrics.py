@@ -5,6 +5,8 @@ from collections.abc import Callable
 
 import numpy as np
 
+from minisk._core.roc import ranked_totals, roc_area
+
 type Metric = Callable[[np.ndarray, np.ndarray, np.ndarray], float]
 
 EPSILON = 1e-16
@@ -129,29 +131,13 @@ def _per_class(
 	return float(shares @ areas / shares.sum())
 
 
-def _curve(
-	positive: np.ndarray, scores: np.ndarray, w: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-	"""Weight of the positives and negatives scored at least each distinct score, descending."""
-	order = np.argsort(-scores, kind="stable")
-	ends = np.flatnonzero(np.diff(scores[order], append=-np.inf))
-	true = np.cumsum(np.where(positive[order], w[order], 0.0))[ends]
-	false = np.cumsum(np.where(positive[order], 0.0, w[order]))[ends]
-
-	return np.concatenate([[0.0], true]), np.concatenate([[0.0], false])
-
-
 def _auc(positive: np.ndarray, scores: np.ndarray, w: np.ndarray) -> float:
-	true, false = _curve(positive, scores, w)
-	if true[-1] == 0 or false[-1] == 0:
-		return math.nan
-
-	return float(np.trapezoid(true, false) / (true[-1] * false[-1]))
+	return roc_area(*ranked_totals(positive, scores, w))
 
 
 def _aucpr(positive: np.ndarray, scores: np.ndarray, w: np.ndarray) -> float:
 	"""Area under the precision-recall curve, interpolated between its points."""
-	true, false = _curve(positive, scores, w)
+	true, false = ranked_totals(positive, scores, w)
 	if true[-1] == 0:
 		return math.nan
 

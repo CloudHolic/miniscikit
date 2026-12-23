@@ -1,7 +1,8 @@
 """Growth of a tree by splitting first the leaf that its rules rank first."""
 
 import heapq
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import numpy as np
@@ -39,12 +40,32 @@ class Split:
 
 @dataclass(frozen=True)
 class NodeContext:
-	"""Node to be split, with the features split on above it and the summary of the root."""
+	"""Node to be split: its number, the features split on above it and left out below it."""
 
 	summary: NodeSummary
 	depth: int
 	path: frozenset[int]
 	root: NodeSummary
+	index: int
+	excluded: frozenset[int]
+
+
+@dataclass(frozen=True)
+class FeatureBests:
+	"""Score of the best split on each of ``features``, -inf without one, and that split."""
+
+	features: np.ndarray
+	scores: np.ndarray
+	split: Callable[[int], Split]
+
+
+@dataclass(frozen=True)
+class Choice:
+	"""Position in ``features`` to split on, if any, its gain and the features without a split."""
+
+	column: int | None
+	gain: float
+	invalid: frozenset[int] = frozenset()
 
 
 class SplitSearch(Protocol):
@@ -58,8 +79,12 @@ class SplitSearch(Protocol):
 		"""Whether each feature takes more than one value in ``rows``, NaN included."""
 		...
 
-	def best(self, rows: np.ndarray, features: np.ndarray, bounds: Bounds) -> Split | None:
-		"""Split with the largest gain on one of ``features``, the first of them on ties."""
+	def root(self) -> Bounds:
+		"""Condition of the root."""
+		...
+
+	def bests(self, rows: np.ndarray, features: np.ndarray, bounds: Bounds) -> FeatureBests:
+		"""Best split on each of ``features``."""
 		...
 
 
@@ -86,6 +111,10 @@ class GrowthRules(Protocol):
 		"""Features to search for a split of ``node``, in the order that settles ties."""
 		...
 
+	def choose(self, node: NodeContext, rows: np.ndarray, bests: FeatureBests) -> Choice:
+		"""Feature to split ``node`` on among its best splits."""
+		...
+
 	def accepts(
 		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
 	) -> bool:
@@ -94,9 +123,25 @@ class GrowthRules(Protocol):
 
 	def priority(
 		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
-	) -> float:
+	) -> tuple[float, int]:
 		"""Key of the split of ``node``, the lowest first and the earliest node on ties."""
 		...
+
+	def after_split(
+		self, parent: NodeContext, split: Split, children: tuple[NodeContext, NodeContext]
+	) -> dict[int, Bounds]:
+		"""New conditions of the open leaves, by number, to search again after a split."""
+		...
+
+
+def first_best(node: NodeContext, bests: FeatureBests) -> Choice:
+	"""Choice of the feature with the largest score, the first of them on ties."""
+	column = int(np.argmax(bests.scores))
+	score = float(bests.scores[column])
+	if score == -np.inf:
+		return Choice(None, 0.0)
+
+	return Choice(column, score - node.summary.score)
 
 
 @dataclass(frozen=True)
@@ -135,6 +180,10 @@ class TreeGrowthRules:
 
 		return order[:n_visited][found[:n_visited]]
 
+	def choose(self, node: NodeContext, rows: np.ndarray, bests: FeatureBests) -> Choice:
+		"""Feature to split ``node`` on among its best splits."""
+		return first_best(node, bests)
+
 	def accepts(
 		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
 	) -> bool:
@@ -143,9 +192,15 @@ class TreeGrowthRules:
 
 	def priority(
 		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
-	) -> float:
+	) -> tuple[float, int]:
 		"""Key of the split of ``node``, the lowest first and the earliest node on ties."""
-		return -_improvement(node, left, right)
+		return -_improvement(node, left, right), 0
+
+	def after_split(
+		self, parent: NodeContext, split: Split, children: tuple[NodeContext, NodeContext]
+	) -> dict[int, Bounds]:
+		"""New conditions of the open leaves, by number, to search again after a split."""
+		return {}
 
 
 @dataclass
@@ -153,6 +208,7 @@ class _Node:
 	context: NodeContext
 	bounds: Bounds
 	split: Split | None = None
+	gain: float = 0.0
 	left: int = -1
 	right: int = -1
 	missing_go_to_left: bool = False
@@ -162,38 +218,71 @@ class _Node:
 @dataclass(frozen=True)
 class _Plan:
 	split: Split
+	gain: float
+	invalid: frozenset[int]
 	left: NodeSummary
 	right: NodeSummary
-	priority: float
+	priority: tuple[float, int]
+
+
+@dataclass
+class _Queue:
+	"""Plans of the open leaves, of which only the latest of each leaf is kept."""
+
+	entries: list[tuple[tuple[float, int], int, int, _Plan]] = field(default_factory=list)
+	versions: dict[int, int] = field(default_factory=dict)
+
+	def push(self, index: int, plan: _Plan | None) -> None:
+		version = self.versions.get(index, 0) + 1
+		self.versions[index] = version
+		if plan is not None:
+			heapq.heappush(self.entries, (plan.priority, index, version, plan))
+
+	def pop(self) -> tuple[int, _Plan] | None:
+		while self.entries:
+			_, index, version, plan = heapq.heappop(self.entries)
+			if self.versions[index] == version:
+				return index, plan
+
+		return None
 
 
 def grow_greedy(
 	search: SplitSearch, rows: np.ndarray, rules: GrowthRules, rng: np.random.Generator
 ) -> tuple[Tree, np.ndarray]:
 	"""Tree of ``rows`` grown by splitting leaves in the order of ``rules``, and its gains."""
-	unbounded = Bounds()
-	root = search.summary(rows, unbounded)
-	nodes = [_Node(NodeContext(root, 0, frozenset(), root), unbounded)]
-	queue: list[tuple[float, int, _Plan]] = []
+	condition = search.root()
+	root = search.summary(rows, condition)
+	nodes = [_Node(NodeContext(root, 0, frozenset(), root, 0, frozenset()), condition)]
+	leaf_rows = {0: rows}
+	queue = _Queue()
 
-	def consider(index: int, node_rows: np.ndarray) -> None:
-		plan = _plan(nodes[index], node_rows, search, rules, rng)
-		if plan is not None:
-			# A leaf left unsplit once max_leaves is reached keeps this direction and kind.
-			nodes[index].missing_go_to_left = plan.split.missing_go_to_left
-			nodes[index].split_kind = int(plan.split.categories is not None)
-			heapq.heappush(queue, (plan.priority, index, plan))
+	def consider(index: int) -> None:
+		node = nodes[index]
+		plan = _plan(node, leaf_rows[index], search, rules, rng)
 
-	consider(0, rows)
+		# A leaf left unsplit once max_leaves is reached keeps this direction and kind.
+		node.missing_go_to_left = plan is not None and plan.split.missing_go_to_left
+		node.split_kind = -1 if plan is None else int(plan.split.categories is not None)
+		queue.push(index, plan)
+
+	consider(0)
 	n_leaves = 1
 
-	while queue and (rules.max_leaves is None or n_leaves < rules.max_leaves):
-		_, index, plan = heapq.heappop(queue)
+	while rules.max_leaves is None or n_leaves < rules.max_leaves:
+		popped = queue.pop()
+		if popped is None:
+			break
+
+		index, plan = popped
 		parent = nodes[index]
-		parent.split, parent.left, parent.right = plan.split, len(nodes), len(nodes) + 1
+		parent.split, parent.gain = plan.split, plan.gain
+		parent.left, parent.right = len(nodes), len(nodes) + 1
+		del leaf_rows[index]
 
 		context = parent.context
 		path = context.path | {plan.split.feature}
+		excluded = context.excluded | plan.invalid
 		children = zip(
 			(plan.split.left, plan.split.right),
 			(plan.left, plan.right),
@@ -201,9 +290,19 @@ def grow_greedy(
 			strict=True,
 		)
 		for child_rows, summary, bounds in children:
-			child = NodeContext(summary, context.depth + 1, path, context.root)
+			child = NodeContext(
+				summary, context.depth + 1, path, context.root, len(nodes), excluded
+			)
+			leaf_rows[child.index] = child_rows
 			nodes.append(_Node(child, bounds))
-			consider(len(nodes) - 1, child_rows)
+
+		changed = rules.after_split(
+			context, plan.split, (nodes[parent.left].context, nodes[parent.right].context)
+		)
+		for leaf, bounds in changed.items():
+			nodes[leaf].bounds = bounds
+		for leaf in dict.fromkeys([parent.left, parent.right, *changed]):
+			consider(leaf)
 
 		n_leaves += 1
 
@@ -222,17 +321,25 @@ def _plan(
 		return None
 
 	features = rules.features(context, search.varying(rows), rng)
-	split = search.best(rows, features, node.bounds) if len(features) else None
-	if split is None:
+	if context.excluded:
+		features = features[~np.isin(features, list(context.excluded))]
+	if not len(features):
 		return None
 
+	bests = search.bests(rows, features, node.bounds)
+	choice = rules.choose(context, rows, bests)
+	if choice.column is None:
+		return None
+
+	split = bests.split(choice.column)
 	left = search.summary(split.left, split.bounds[0])
 	right = search.summary(split.right, split.bounds[1])
-	gain = split.score - context.summary.score
-	if not rules.accepts(context, left, right, gain):
+	if not rules.accepts(context, left, right, choice.gain):
 		return None
 
-	return _Plan(split, left, right, rules.priority(context, left, right, gain))
+	priority = rules.priority(context, left, right, choice.gain)
+
+	return _Plan(split, choice.gain, choice.invalid, left, right, priority)
 
 
 def _improvement(node: NodeContext, left: NodeSummary, right: NodeSummary) -> float:
@@ -280,11 +387,6 @@ def _as_tree(nodes: list[_Node], *, depth_first: bool) -> tuple[Tree, np.ndarray
 		n_node_samples=[summary.count for summary in summaries],
 		weighted_n_node_samples=[summary.weight for summary in summaries],
 	)
-	gains = np.array(
-		[
-			0.0 if node.split is None else node.split.score - node.context.summary.score
-			for node in ordered
-		]
-	)
+	gains = np.array([node.gain for node in ordered])
 
 	return tree, gains

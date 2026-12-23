@@ -92,7 +92,13 @@ class SecondOrderMeasure(SumMeasure):
 		self.second_order = objective
 
 	def pair_scores(
-		self, left: np.ndarray, right: np.ndarray, directions: np.ndarray, bounds: Bounds
+		self,
+		left: np.ndarray,
+		right: np.ndarray,
+		n_left: np.ndarray,
+		n_right: np.ndarray,
+		directions: np.ndarray,
+		bounds: Bounds,
 	) -> np.ndarray:
 		"""Scores of both sides of each pair, with the outputs that break the direction tied."""
 		weights_left, weights_right = self.second_order.pair_weights(
@@ -104,11 +110,21 @@ class SecondOrderMeasure(SumMeasure):
 		)
 
 	def children(
-		self, left: np.ndarray, right: np.ndarray, direction: int, bounds: Bounds
+		self,
+		rows: np.ndarray,
+		left: np.ndarray,
+		n_left: int,
+		n_right: int,
+		direction: int,
+		bounds: Bounds,
 	) -> tuple[Bounds, Bounds]:
-		"""Bounds of the two sides of a split, meeting halfway between their weights."""
+		"""Conditions of the two sides of a split, meeting halfway between their weights."""
+		if direction == 0:
+			return bounds, bounds
+
+		sides = self.sides(rows, np.column_stack([left, ~left]))
 		weights_left, weights_right = self.second_order.pair_weights(
-			left[np.newaxis], right[np.newaxis], np.array([direction]), bounds
+			sides[:1], sides[1:], np.array([direction]), bounds
 		)
 
 		return bounds.children(direction, weights_left[0], weights_right[0])
