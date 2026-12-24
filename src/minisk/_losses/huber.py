@@ -27,5 +27,5 @@ class Huber(IdentityLink):
 		return np.clip(raw - y_true, -self.delta, self.delta)
 
 	def hessian(self, y_true: np.ndarray, raw: np.ndarray) -> np.ndarray:
-		"""Second derivative of the loss by eacch raw prediction."""
+		"""Second derivative of the loss by each raw prediction."""
 		return (np.abs(raw - y_true) <= self.delta).astype(np.float64)
