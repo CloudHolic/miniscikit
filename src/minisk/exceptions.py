@@ -5,6 +5,10 @@ class ConvergenceWarning(UserWarning):
 	"""Issued when an iterative algorithm ends without a proper solution."""
 
 
+class DataConversionWarning(UserWarning):
+	"""Issued when the input is converted to the form that the estimator expects."""
+
+
 class NotFittedError(ValueError, AttributeError):
 	"""Raised when an estimator is used before it has been fitted."""
 

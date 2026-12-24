@@ -21,11 +21,19 @@ class HistogramRules(SplitRules, Protocol):
 		...
 
 	def bin_counts(self, counts: np.ndarray, weights: np.ndarray) -> np.ndarray:
-		"""Number of samples to count in each bin from its samples and their weight."""
+		"""Number of samples to count in each bin, maybe a fraction, from its samples and weight."""
 		...
 
 	def allowed_boundaries(self, features: np.ndarray) -> np.ndarray | None:
 		"""Only boundary that each of ``features`` may split at, or None for all of them."""
+		...
+
+	def tries_both_sides(self, features: np.ndarray, has_missing: np.ndarray) -> np.ndarray:
+		"""Whether each of ``features`` tries its missing values on both sides, given the node's."""
+		...
+
+	def isolates_missing(self, features: np.ndarray) -> np.ndarray:
+		"""Whether each of ``features`` may split off its missing values alone to the right."""
 		...
 
 
@@ -46,6 +54,7 @@ class _Scan(NamedTuple):
 	right: np.ndarray
 	n_right: np.ndarray
 	allowed: np.ndarray
+	boundaries: np.ndarray
 
 
 class HistogramSplits(CandidateSplits):
@@ -125,12 +134,14 @@ class HistogramSplits(CandidateSplits):
 		n_rows, n_boundaries = len(rows), self.n_slots - 2
 		missing, values = bins[:, -1], bins[:, :-1]
 
-		# Sums on each side of a boundary come from separate passes to keep them exact.
+		# Sums on each side of a boundary come from separate passes to keep them exact, and each
+		# pass counts the samples on the side it adds up, as the counts may only be estimates.
 		ahead = np.cumsum(values, axis=1)
 		behind = np.cumsum(values[:, ::-1], axis=1)[:, ::-1]
 		left, right = ahead[:, :-1], behind[:, 1:]
-		n_missing = counts[:, -1:]
-		n_behind = np.cumsum(counts[:, -2:0:-1], axis=1)[:, ::-1]
+		# Counts estimated without rounding each bin are rounded once for each side.
+		n_ahead = np.floor(np.cumsum(counts[:, :-1], axis=1) + 0.5)
+		n_behind = np.floor(np.cumsum(counts[:, -2:0:-1], axis=1)[:, ::-1] + 0.5)
 
 		# Which candidates exist depends on the samples, the counts that judge them on the rules.
 		has_missing = present[:, -1] > 0
@@ -142,21 +153,31 @@ class HistogramSplits(CandidateSplits):
 
 		# The missing values go right, alone on the right, or left with the bins in reverse.
 		reverse_first = self.rules.reverse_first
-		missing_left = inside if reverse_first else inside & has_missing[:, np.newaxis]
-		missing_right = inside & has_missing[:, np.newaxis] if reverse_first else inside
+		both_sides = self.rules.tries_both_sides(features, has_missing)
+		missing_left = inside if reverse_first else inside & both_sides[:, np.newaxis]
+		missing_right = inside & both_sides[:, np.newaxis] if reverse_first else inside
+		boundaries = np.arange(n_boundaries)[:, np.newaxis]
 		scans = {
-			0: _Scan(left, right + missing[:, np.newaxis], n_behind + n_missing, missing_right),
+			0: _Scan(
+				left,
+				right + missing[:, np.newaxis],
+				n_rows - n_ahead[:, :-1],
+				missing_right,
+				boundaries,
+			),
 			1: _Scan(
 				ahead[:, -1:],
 				missing[:, np.newaxis],
-				n_missing,
-				(has_missing & has_present)[:, np.newaxis],
+				n_rows - n_ahead[:, -1:],
+				(has_missing & has_present & self.rules.isolates_missing(features))[:, np.newaxis],
+				self.n_bins[np.newaxis, features] - 1,
 			),
 			2: _Scan(
 				left[:, ::-1] + missing[:, np.newaxis],
 				right[:, ::-1],
 				n_behind[:, ::-1],
 				missing_left[:, ::-1],
+				boundaries[::-1],
 			),
 		}
 		order = (2, 0, 1) if reverse_first else (0, 1, 2)
@@ -170,7 +191,7 @@ class HistogramSplits(CandidateSplits):
 					scans[kind].n_right.T,
 					scans[kind].allowed.T,
 					directions,
-					bounds,
+					bounds.at((features, scans[kind].boundaries)),
 				)
 				for kind in order
 			]
@@ -191,7 +212,7 @@ class HistogramSplits(CandidateSplits):
 				boundary = position if kind == 0 else n_boundaries - 1 - position
 				missing_go_to_left = (
 					kind == 2
-					if has_missing[column]
+					if both_sides[column]
 					else self.rules.missing_go_to_left(feature, n_rows - n_right, n_right)
 				)
 
@@ -207,7 +228,7 @@ class HistogramSplits(CandidateSplits):
 				rows,
 				left_rows,
 				(n_rows - n_right, n_right),
-				bounds,
+				bounds.at((feature, boundary)),
 				float(scores[column]),
 			)
 
@@ -217,13 +238,16 @@ class HistogramSplits(CandidateSplits):
 		self, rows: np.ndarray, feature: int, bins: np.ndarray, counts: np.ndarray, bounds: Bounds
 	) -> tuple[float, Callable[[], Split]] | None:
 		n_categories = int(self.n_categories[feature])
+		n_rows = len(rows)
 		sums = np.vstack([bins[:n_categories], bins[-1:]])
-		n_samples = np.concatenate([counts[:n_categories], counts[-1:]])
+
+		# The missing values count as the rest of the node, which the counts may only estimate.
+		in_categories = counts[:n_categories]
+		n_samples = np.concatenate([in_categories, [n_rows - in_categories.sum()]])
 		members, condition = self.category_rules.candidates(feature, sums, n_samples, bounds)
 		if not len(members):
 			return None
 
-		n_rows = len(rows)
 		n_right = ~members @ n_samples
 		gains = self._gains(
 			(members @ sums)[:, np.newaxis],

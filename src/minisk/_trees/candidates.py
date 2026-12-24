@@ -111,7 +111,7 @@ class CandidateSplits:
 			np.broadcast_to(n_left, allowed.shape)[allowed],
 			np.broadcast_to(n_right, allowed.shape)[allowed],
 			np.broadcast_to(directions, allowed.shape)[allowed],
-			bounds,
+			bounds.at(allowed),
 		)
 
 		return gains

@@ -1,10 +1,14 @@
 """Range of node predictions that keeps a tree monotonic in some features."""
 
 from dataclasses import dataclass
+from typing import Self
 
 import numpy as np
 
 type Limit = float | np.ndarray
+
+# Mask of the candidate splits, or their features and boundaries.
+type Candidates = np.ndarray | tuple[int | np.ndarray, int | np.ndarray]
 
 
 @dataclass(frozen=True)
@@ -13,6 +17,10 @@ class Bounds:
 
 	lower: Limit = -np.inf
 	upper: Limit = np.inf
+
+	def at(self, candidates: Candidates) -> Self:
+		"""Bounds of these candidate splits, the same for every one of them."""
+		return self
 
 	def allows(self, directions: np.ndarray, left: np.ndarray, right: np.ndarray) -> np.ndarray:
 		"""Whether children with these means stay in range and follow their feature's direction."""

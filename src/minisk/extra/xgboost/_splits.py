@@ -28,6 +28,14 @@ class XGBSplitRules:
 		"""Only boundary that each of ``features`` may split at, or None for all of them."""
 		return None
 
+	def tries_both_sides(self, features: np.ndarray, has_missing: np.ndarray) -> np.ndarray:
+		"""Whether each of ``features`` tries its missing values on both sides, given the node's."""
+		return has_missing
+
+	def isolates_missing(self, features: np.ndarray) -> np.ndarray:
+		"""Whether each of ``features`` may split off its missing values alone to the right."""
+		return np.ones(len(features), dtype=bool)
+
 	def threshold(self, low: float, high: float) -> float:
 		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""
 		low32 = np.float32(low)

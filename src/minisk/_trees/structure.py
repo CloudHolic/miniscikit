@@ -93,7 +93,7 @@ class Tree:
 				return nodes
 
 			at = nodes[rows]
-			left = self._goes_left(X[rows, self.feature[at]], at)
+			left = goes_left(self, X[rows, self.feature[at]], at)
 			nodes[rows] = np.where(left, self.children_left[at], self.children_right[at])
 
 	def predict(self, X: ArrayLike) -> np.ndarray:
@@ -123,23 +123,25 @@ class Tree:
 
 		return depth
 
-	def _goes_left(self, values: np.ndarray, at: np.ndarray) -> np.ndarray:
-		missing = np.isnan(values)
-		left = values <= self.threshold[at]
 
-		categorical = self.split_kind[at] == 1
-		if categorical.any():
-			categories = values[categorical]
-			known = (categories == np.trunc(categories)) & (categories >= 0)
-			known &= categories < self.categories_go_to_left.shape[1]
-			nodes = at[categorical][known]
+def goes_left(tree: Tree, values: np.ndarray, at: np.ndarray) -> np.ndarray:
+	"""Whether samples with these ``values`` of the feature split on at nodes ``at`` go left."""
+	missing = np.isnan(values)
+	left = values <= tree.threshold[at]
 
-			chosen = np.zeros(len(categories), dtype=bool)
-			chosen[known] = self.categories_go_to_left[nodes, categories[known].astype(np.intp)]
-			left[categorical] = chosen
-			missing[categorical] = ~known
+	categorical = tree.split_kind[at] == 1
+	if categorical.any():
+		categories = values[categorical]
+		known = (categories == np.trunc(categories)) & (categories >= 0)
+		known &= categories < tree.categories_go_to_left.shape[1]
+		nodes = at[categorical][known]
 
-		return np.where(missing, self.missing_go_to_left[at] == 1, left)
+		chosen = np.zeros(len(categories), dtype=bool)
+		chosen[known] = tree.categories_go_to_left[nodes, categories[known].astype(np.intp)]
+		left[categorical] = chosen
+		missing[categorical] = ~known
+
+	return np.where(missing, tree.missing_go_to_left[at] == 1, left)
 
 
 def preorder(children_left: np.ndarray, children_right: np.ndarray, root: int = 0) -> np.ndarray:

@@ -8,8 +8,16 @@ from minisk._boosting.ensemble import TreeEnsemble
 class RawScores:
 	"""Raw scores of a set of samples, with what each tree adds if the weights may change."""
 
-	def __init__(self, samples: np.ndarray, start: np.ndarray, *, keep_trees: bool) -> None:
+	def __init__(
+		self,
+		samples: np.ndarray,
+		start: np.ndarray,
+		*,
+		keep_trees: bool,
+		linear_inputs: np.ndarray | None = None,
+	) -> None:
 		self.samples = samples
+		self.linear_inputs = linear_inputs
 		self.start = start
 		self.current = start.copy()
 		self.keep_trees = keep_trees
@@ -19,7 +27,7 @@ class RawScores:
 	def update(self, ensemble: TreeEnsemble, *, reweighted: bool) -> None:
 		"""Add the new trees of ``ensemble``, and weigh every tree again if ``reweighted``."""
 		for index in range(self.n_trees, len(ensemble.trees)):
-			values = ensemble.added(index, self.samples)
+			values = ensemble.added(index, self.samples, self.linear_inputs)
 			self.current += ensemble.weights[index] * values
 
 			if self.keep_trees:

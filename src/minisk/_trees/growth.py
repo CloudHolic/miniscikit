@@ -2,7 +2,7 @@
 
 import heapq
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 import numpy as np
@@ -299,8 +299,14 @@ def grow_greedy(
 		changed = rules.after_split(
 			context, plan.split, (nodes[parent.left].context, nodes[parent.right].context)
 		)
+
 		for leaf, bounds in changed.items():
-			nodes[leaf].bounds = bounds
+			node = nodes[leaf]
+			# The gains of a leaf searched again count from its score under its new bounds.
+			score = search.summary(leaf_rows[leaf], bounds).score
+			node.context = replace(node.context, summary=replace(node.context.summary, score=score))
+			node.bounds = bounds
+
 		for leaf in dict.fromkeys([parent.left, parent.right, *changed]):
 			consider(leaf)
 
@@ -317,7 +323,7 @@ def _plan(
 	rng: np.random.Generator,
 ) -> _Plan | None:
 	context = node.context
-	if not rules.may_split(context):
+	if len(rows) < 2 or not rules.may_split(context):
 		return None
 
 	features = rules.features(context, search.varying(rows), rng)

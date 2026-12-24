@@ -44,6 +44,7 @@ select = [
 extend-ignore-names = [
 	"X",
 	"Y",
+	"eval_X",
 	"X_norm_squared",
 	"Y_norm_squared",
 	"return_X_y",
