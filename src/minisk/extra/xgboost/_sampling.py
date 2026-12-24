@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from minisk._boosting.gradient_sampling import capped_chances
+
 HESSIAN_SHARE = 0.1
 
 
@@ -19,25 +21,9 @@ def sample_rows(
 	if not gradient_based:
 		return np.flatnonzero(rng.random(n_rows) < subsample), None
 
-	# Each row is drawn with a chance in proportion to the size of its gradient, capped at 1,
-	# and then counts for the rows that it stands for.
+	# Each row drawn counts for the rows that it stands for.
 	scores = np.sqrt((gradients**2 + HESSIAN_SHARE * hessians**2).sum(axis=1))
-	chances = np.minimum(1.0, _scale(scores, subsample * n_rows) * scores)
+	chances = capped_chances(scores, subsample * n_rows)
 	drawn = np.flatnonzero(rng.random(n_rows) < chances)
 
 	return drawn, 1 / chances[drawn]
-
-
-def _scale(scores: np.ndarray, expected: float) -> float:
-	"""Factor of the scores whose chances, capped at 1, add up to ``expected``."""
-	ordered = np.sort(scores)[::-1]
-	remaining = np.cumsum(ordered[::-1])[::-1]
-
-	for n_capped in range(len(ordered)):
-		if remaining[n_capped] <= 0:
-			break
-		scale = (expected - n_capped) / remaining[n_capped]
-		if scale * ordered[n_capped] <= 1:
-			return float(scale)
-
-	return np.inf

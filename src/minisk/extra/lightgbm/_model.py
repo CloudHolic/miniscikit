@@ -676,11 +676,13 @@ class LGBMBase(Estimator):
 
 		ensemble, width = self._ensemble, self._n_features + 1
 		found = np.zeros((len(prepared), self._objective.n_outputs, width))
+		players = np.arange(self._n_features)
 		for index in range(ensemble.round_starts[start], ensemble.round_starts[stop]):
 			tree, output = ensemble.trees[index], ensemble.outputs[index]
-			found[:, output] += ensemble.weights[index] * tree_contributions(
-				tree, prepared, np.asarray(tree.n_node_samples), self._n_features
+			added = tree_contributions(
+				tree, prepared, np.asarray(tree.n_node_samples), players, self._n_features
 			)
+			found[:, output] += ensemble.weights[index] * added[:, 0]
 		if self._params.boosting == "rf" and stop > start:
 			found /= stop - start
 

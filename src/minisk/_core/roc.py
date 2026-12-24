@@ -25,3 +25,18 @@ def roc_area(true: np.ndarray, false: np.ndarray) -> float:
 		return math.nan
 
 	return float(np.trapezoid(true, false) / (true[-1] * false[-1]))
+
+
+def class_pair_areas(
+	y: np.ndarray, raw: np.ndarray, weights: np.ndarray, costs: np.ndarray
+) -> list[float]:
+	"""Area for each pair of classes, told apart by the difference of their costs."""
+	n_classes = len(costs)
+	areas = []
+	for a in range(n_classes):
+		for b in range(a + 1, n_classes):
+			pair = (y == a) | (y == b)
+			scores = raw[pair] @ (costs[b] - costs[a])
+			areas.append(roc_area(*ranked_totals(y[pair] == a, scores, weights[pair])))
+
+	return areas

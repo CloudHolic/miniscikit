@@ -33,7 +33,7 @@ class XGBGrowthRules:
 
 	def may_split(self, node: NodeContext) -> bool:
 		"""Whether a split of ``node`` is searched for."""
-		return self.max_depth == 0 or node.depth < self.max_depth
+		return node.summary.count >= 2 and (self.max_depth == 0 or node.depth < self.max_depth)
 
 	def features(
 		self, node: NodeContext, varying: np.ndarray, rng: np.random.Generator

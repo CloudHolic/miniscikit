@@ -1,7 +1,11 @@
-"""Conversion of user inputs into validated arrays."""
+"""Conversion of user inputs into validated arrays and values."""
+
+from enum import Enum
 
 import numpy as np
 from numpy.typing import ArrayLike
+
+from minisk._core.parameters import check_choice
 
 
 def as_floats(values: ArrayLike) -> np.ndarray:
@@ -78,3 +82,71 @@ def as_nonnegative_weights(sample_weight: ArrayLike | None, n_samples: int) -> n
 		raise ValueError("Sample weights must be non-negative")
 
 	return weights
+
+
+def as_integer(name: str, value: object, *, low: int | None = None, high: int | None = None) -> int:
+	"""``value`` as an integer in the range, both ends of which are included."""
+	if isinstance(value, bool) or not isinstance(value, int | np.integer):
+		raise ValueError(f"{name} must be an integer, got {value!r}")
+	if (low is not None and value < low) or (high is not None and value > high):
+		raise ValueError(f"{name} must be {_range(low, high)}, got {value!r}")
+
+	return int(value)
+
+
+def as_real(
+	name: str,
+	value: object,
+	*,
+	low: float | None = None,
+	high: float | None = None,
+	open_low: bool = False,
+	open_high: bool = False,
+) -> float:
+	"""``value`` as a finite number in the range, whose ends are included unless open."""
+	if isinstance(value, bool) or not isinstance(value, int | float | np.integer | np.floating):
+		raise ValueError(f"{name} must be a real number, got {value!r}")
+
+	number = float(value)
+	below = low is not None and (number <= low if open_low else number < low)
+	above = high is not None and (number >= high if open_high else number > high)
+	if not np.isfinite(number) or below or above:
+		condition = _range(low, high, open_low=open_low, open_high=open_high)
+		expected = f"a finite number {condition}" if condition else "a finite number"
+		raise ValueError(f"{name} must be {expected}, got {value!r}")
+
+	return number
+
+
+def as_flag(name: str, value: object) -> bool:
+	"""``value`` as a boolean, given as one or as 0 or 1."""
+	if not isinstance(value, bool | int | np.integer) or value not in (0, 1):
+		raise ValueError(f"{name} must be a boolean, got {value!r}")
+
+	return bool(value)
+
+
+def as_member[E: Enum](name: str, value: E | str, kind: type[E]) -> E:
+	"""Member of an enumeration given as itself or by its name."""
+	if isinstance(value, kind):
+		return value
+	check_choice(name, value, [member.name for member in kind])
+
+	return kind[str(value)]
+
+
+def _range(
+	low: float | None,
+	high: float | None,
+	*,
+	open_low: bool = False,
+	open_high: bool = False,
+) -> str:
+	if low is None and high is None:
+		return ""
+	if high is None:
+		return f"{'greater than' if open_low else 'at least'} {low}"
+	if low is None:
+		return f"{'less than' if open_high else 'at most'} {high}"
+
+	return f"in {'(' if open_low else '['}{low}, {high}{')' if open_high else ']'}"

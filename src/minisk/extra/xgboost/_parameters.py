@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.inputs import as_flag, as_integer, as_real
 from minisk._core.parameters import check_choice
 from minisk.extra.xgboost._constraints import InteractionConstraints, MonotoneConstraints
 from minisk.extra.xgboost._evaluation import EvalMetric
@@ -102,10 +103,10 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> XGBParams:
 		"tree_method", get("tree_method", "auto"), ("auto", "exact", "approx", "hist")
 	)
 	params = XGBParams(
-		n_estimators=max(_integer("n_estimators", get("n_estimators", 100)), 0),
-		max_depth=_integer("max_depth", get("max_depth", 6), minimum=0),
-		max_leaves=_integer("max_leaves", get("max_leaves", 0), minimum=0),
-		max_bin=_integer("max_bin", get("max_bin", 256), minimum=2),
+		n_estimators=max(as_integer("n_estimators", get("n_estimators", 100)), 0),
+		max_depth=as_integer("max_depth", get("max_depth", 6), low=0),
+		max_leaves=as_integer("max_leaves", get("max_leaves", 0), low=0),
+		max_bin=as_integer("max_bin", get("max_bin", 256), low=2),
 		lossguide=_choice(
 			"grow_policy", get("grow_policy", "depthwise"), ("depthwise", "lossguide")
 		)
@@ -132,14 +133,14 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> XGBParams:
 		base_score=_base_score(values["base_score"]),
 		seed=_seed(get("random_state", 0)),
 		missing=_missing(values["missing"]),
-		num_parallel_tree=_integer("num_parallel_tree", get("num_parallel_tree", 1), minimum=1),
+		num_parallel_tree=as_integer("num_parallel_tree", get("num_parallel_tree", 1), low=1),
 		monotone_constraints=values["monotone_constraints"],
 		interaction_constraints=values["interaction_constraints"],
 		importance_type=importance_type_of(get("importance_type", "gain")),
 		feature_types=values["feature_types"],
 		feature_weights=values["feature_weights"],
-		max_cat_to_onehot=_integer("max_cat_to_onehot", get("max_cat_to_onehot", 4), minimum=1),
-		max_cat_threshold=_integer("max_cat_threshold", get("max_cat_threshold", 64), minimum=1),
+		max_cat_to_onehot=as_integer("max_cat_to_onehot", get("max_cat_to_onehot", 4), low=1),
+		max_cat_threshold=as_integer("max_cat_threshold", get("max_cat_threshold", 64), low=1),
 		multi_output_tree=_choice(
 			"multi_strategy",
 			get("multi_strategy", "one_output_per_tree"),
@@ -150,9 +151,9 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> XGBParams:
 		eval_metric=values["eval_metric"],
 		early_stopping_rounds=None
 		if values["early_stopping_rounds"] is None
-		else _integer("early_stopping_rounds", values["early_stopping_rounds"], minimum=1),
+		else as_integer("early_stopping_rounds", values["early_stopping_rounds"], low=1),
 		rate_drop=_fraction("rate_drop", extra("rate_drop", 0.0)),
-		one_drop=_flag("one_drop", extra("one_drop", False)),
+		one_drop=as_flag("one_drop", extra("one_drop", False)),
 		skip_drop=_fraction("skip_drop", extra("skip_drop", 0.0)),
 		weighted_drop=_choice(
 			"sample_type", extra("sample_type", "uniform"), ("uniform", "weighted")
@@ -169,7 +170,7 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> XGBParams:
 		tweedie_variance_power=None
 		if kwargs.get("tweedie_variance_power") is None
 		else _real("tweedie_variance_power", kwargs["tweedie_variance_power"]),
-		disable_default_eval_metric=_flag(
+		disable_default_eval_metric=as_flag(
 			"disable_default_eval_metric", extra("disable_default_eval_metric", False)
 		),
 	)
@@ -203,46 +204,17 @@ def _check_combinations(params: XGBParams) -> None:
 		raise ValueError('multi_strategy="multi_output_tree" needs tree_method="hist"')
 
 
-def _integer(name: str, value: object, *, minimum: int | None = None) -> int:
-	if isinstance(value, bool) or not isinstance(value, int | np.integer):
-		raise ValueError(f"{name} must be an integer, got {value!r}")
-	if minimum is not None and value < minimum:
-		raise ValueError(f"{name} must be at least {minimum}, got {value}")
-
-	return int(value)
-
-
 def _real(name: str, value: object) -> float:
 	"""A real ``value`` that must not be negative."""
-	if isinstance(value, bool) or not isinstance(value, int | float | np.integer | np.floating):
-		raise ValueError(f"{name} must be a real number, got {value!r}")
-	if not (np.isfinite(value) and value >= 0):
-		raise ValueError(f"{name} must be finite and non-negative, got {value}")
-
-	return float(value)
+	return as_real(name, value, low=0)
 
 
 def _positive(name: str, value: object) -> float:
-	number = _real(name, value)
-	if number == 0:
-		raise ValueError(f"{name} must be positive, got {value}")
-
-	return number
+	return as_real(name, value, low=0, open_low=True)
 
 
 def _fraction(name: str, value: object) -> float:
-	number = _real(name, value)
-	if number > 1:
-		raise ValueError(f"{name} must be in [0, 1], got {value}")
-
-	return number
-
-
-def _flag(name: str, value: object) -> bool:
-	if value not in (0, 1) or not isinstance(value, bool | int | np.integer):
-		raise ValueError(f"{name} must be a boolean, got {value!r}")
-
-	return bool(value)
+	return as_real(name, value, low=0, high=1)
 
 
 def _choice(name: str, value: object, choices: tuple[str, ...]) -> str:

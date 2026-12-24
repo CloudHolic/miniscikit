@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from minisk._core.inputs import as_flag, as_integer, as_real
 from minisk._core.parameters import check_choice
 
 # Every name of each parameter, the earlier winning when several are given.
@@ -302,85 +303,85 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> LGBMParams:
 		boosting=BOOSTING[boosting],
 		goss=strategy == "goss",
 		num_iterations=_iterations(values["n_estimators"], given),
-		learning_rate=_real("learning_rate", get("learning_rate", 0.1), low=0, open_low=True),
-		num_leaves=_integer("num_leaves", get("num_leaves", 31), low=2, high=MAX_LEAVES),
-		max_depth=_integer("max_depth", get("max_depth", -1)),
-		min_data_in_leaf=_integer("min_data_in_leaf", get("min_data_in_leaf", 20), low=0),
-		min_sum_hessian_in_leaf=_real(
+		learning_rate=as_real("learning_rate", get("learning_rate", 0.1), low=0, open_low=True),
+		num_leaves=as_integer("num_leaves", get("num_leaves", 31), low=2, high=MAX_LEAVES),
+		max_depth=as_integer("max_depth", get("max_depth", -1)),
+		min_data_in_leaf=as_integer("min_data_in_leaf", get("min_data_in_leaf", 20), low=0),
+		min_sum_hessian_in_leaf=as_real(
 			"min_sum_hessian_in_leaf", get("min_sum_hessian_in_leaf", 1e-3), low=0
 		),
 		bagging_fraction=_fraction("bagging_fraction", get("bagging_fraction", 1.0)),
 		pos_bagging_fraction=_fraction("pos_bagging_fraction", get("pos_bagging_fraction", 1.0)),
 		neg_bagging_fraction=_fraction("neg_bagging_fraction", get("neg_bagging_fraction", 1.0)),
-		bagging_freq=_integer("bagging_freq", get("bagging_freq", 0)),
+		bagging_freq=as_integer("bagging_freq", get("bagging_freq", 0)),
 		feature_fraction=_fraction("feature_fraction", get("feature_fraction", 1.0)),
 		feature_fraction_bynode=_fraction(
 			"feature_fraction_bynode", get("feature_fraction_bynode", 1.0)
 		),
-		extra_trees=_flag("extra_trees", get("extra_trees", False)),
-		early_stopping_round=_integer("early_stopping_round", get("early_stopping_round", 0)),
-		early_stopping_min_delta=_real(
+		extra_trees=as_flag("extra_trees", get("extra_trees", False)),
+		early_stopping_round=as_integer("early_stopping_round", get("early_stopping_round", 0)),
+		early_stopping_min_delta=as_real(
 			"early_stopping_min_delta", get("early_stopping_min_delta", 0.0), low=0
 		),
-		first_metric_only=_flag("first_metric_only", get("first_metric_only", False)),
-		max_delta_step=_real("max_delta_step", get("max_delta_step", 0.0)),
-		lambda_l1=_real("lambda_l1", get("lambda_l1", 0.0), low=0),
-		lambda_l2=_real("lambda_l2", get("lambda_l2", 0.0), low=0),
-		linear_lambda=_real("linear_lambda", get("linear_lambda", 0.0), low=0),
-		min_gain_to_split=_real("min_gain_to_split", get("min_gain_to_split", 0.0), low=0),
-		drop_rate=_real("drop_rate", get("drop_rate", 0.1), low=0, high=1),
-		max_drop=_integer("max_drop", get("max_drop", 50)),
-		skip_drop=_real("skip_drop", get("skip_drop", 0.5), low=0, high=1),
-		xgboost_dart_mode=_flag("xgboost_dart_mode", get("xgboost_dart_mode", False)),
-		uniform_drop=_flag("uniform_drop", get("uniform_drop", False)),
-		top_rate=_real("top_rate", get("top_rate", 0.2), low=0, high=1),
-		other_rate=_real("other_rate", get("other_rate", 0.1), low=0, high=1),
-		min_data_per_group=_integer("min_data_per_group", get("min_data_per_group", 100), low=1),
-		max_cat_threshold=_integer("max_cat_threshold", get("max_cat_threshold", 32), low=1),
-		cat_l2=_real("cat_l2", get("cat_l2", 10.0), low=0),
-		cat_smooth=_real("cat_smooth", get("cat_smooth", 10.0), low=0),
-		max_cat_to_onehot=_integer("max_cat_to_onehot", get("max_cat_to_onehot", 4), low=1),
+		first_metric_only=as_flag("first_metric_only", get("first_metric_only", False)),
+		max_delta_step=as_real("max_delta_step", get("max_delta_step", 0.0)),
+		lambda_l1=as_real("lambda_l1", get("lambda_l1", 0.0), low=0),
+		lambda_l2=as_real("lambda_l2", get("lambda_l2", 0.0), low=0),
+		linear_lambda=as_real("linear_lambda", get("linear_lambda", 0.0), low=0),
+		min_gain_to_split=as_real("min_gain_to_split", get("min_gain_to_split", 0.0), low=0),
+		drop_rate=as_real("drop_rate", get("drop_rate", 0.1), low=0, high=1),
+		max_drop=as_integer("max_drop", get("max_drop", 50)),
+		skip_drop=as_real("skip_drop", get("skip_drop", 0.5), low=0, high=1),
+		xgboost_dart_mode=as_flag("xgboost_dart_mode", get("xgboost_dart_mode", False)),
+		uniform_drop=as_flag("uniform_drop", get("uniform_drop", False)),
+		top_rate=as_real("top_rate", get("top_rate", 0.2), low=0, high=1),
+		other_rate=as_real("other_rate", get("other_rate", 0.1), low=0, high=1),
+		min_data_per_group=as_integer("min_data_per_group", get("min_data_per_group", 100), low=1),
+		max_cat_threshold=as_integer("max_cat_threshold", get("max_cat_threshold", 32), low=1),
+		cat_l2=as_real("cat_l2", get("cat_l2", 10.0), low=0),
+		cat_smooth=as_real("cat_smooth", get("cat_smooth", 10.0), low=0),
+		max_cat_to_onehot=as_integer("max_cat_to_onehot", get("max_cat_to_onehot", 4), low=1),
 		monotone_constraints=get("monotone_constraints", None),
 		monotone_constraints_method=str(method),
-		monotone_penalty=_real("monotone_penalty", get("monotone_penalty", 0.0), low=0),
+		monotone_penalty=as_real("monotone_penalty", get("monotone_penalty", 0.0), low=0),
 		feature_contri=get("feature_contri", None),
-		cegb_tradeoff=_real("cegb_tradeoff", get("cegb_tradeoff", 1.0), low=0),
-		cegb_penalty_split=_real("cegb_penalty_split", get("cegb_penalty_split", 0.0), low=0),
+		cegb_tradeoff=as_real("cegb_tradeoff", get("cegb_tradeoff", 1.0), low=0),
+		cegb_penalty_split=as_real("cegb_penalty_split", get("cegb_penalty_split", 0.0), low=0),
 		cegb_penalty_feature_lazy=get("cegb_penalty_feature_lazy", None),
 		cegb_penalty_feature_coupled=get("cegb_penalty_feature_coupled", None),
-		path_smooth=_real("path_smooth", get("path_smooth", 0.0), low=0),
+		path_smooth=as_real("path_smooth", get("path_smooth", 0.0), low=0),
 		interaction_constraints=get("interaction_constraints", None),
-		use_quantized_grad=_flag("use_quantized_grad", get("use_quantized_grad", False)),
-		num_grad_quant_bins=_integer("num_grad_quant_bins", get("num_grad_quant_bins", 4), low=1),
-		quant_train_renew_leaf=_flag(
+		use_quantized_grad=as_flag("use_quantized_grad", get("use_quantized_grad", False)),
+		num_grad_quant_bins=as_integer("num_grad_quant_bins", get("num_grad_quant_bins", 4), low=1),
+		quant_train_renew_leaf=as_flag(
 			"quant_train_renew_leaf", get("quant_train_renew_leaf", False)
 		),
-		stochastic_rounding=_flag("stochastic_rounding", get("stochastic_rounding", True)),
-		linear_tree=_flag("linear_tree", get("linear_tree", False)),
-		max_bin=_integer("max_bin", get("max_bin", 255), low=2),
+		stochastic_rounding=as_flag("stochastic_rounding", get("stochastic_rounding", True)),
+		linear_tree=as_flag("linear_tree", get("linear_tree", False)),
+		max_bin=as_integer("max_bin", get("max_bin", 255), low=2),
 		max_bin_by_feature=get("max_bin_by_feature", None),
-		min_data_in_bin=_integer("min_data_in_bin", get("min_data_in_bin", 3), low=1),
-		bin_construct_sample_cnt=_integer(
+		min_data_in_bin=as_integer("min_data_in_bin", get("min_data_in_bin", 3), low=1),
+		bin_construct_sample_cnt=as_integer(
 			"bin_construct_sample_cnt", get("bin_construct_sample_cnt", 200000), low=1
 		),
-		use_missing=_flag("use_missing", get("use_missing", True)),
-		zero_as_missing=_flag("zero_as_missing", get("zero_as_missing", False)),
-		feature_pre_filter=_flag("feature_pre_filter", get("feature_pre_filter", True)),
+		use_missing=as_flag("use_missing", get("use_missing", True)),
+		zero_as_missing=as_flag("zero_as_missing", get("zero_as_missing", False)),
+		feature_pre_filter=as_flag("feature_pre_filter", get("feature_pre_filter", True)),
 		categorical_feature=get("categorical_feature", None),
-		num_class=_integer("num_class", get("num_class", 1), low=1),
-		is_unbalance=_flag("is_unbalance", get("is_unbalance", False)),
+		num_class=as_integer("num_class", get("num_class", 1), low=1),
+		is_unbalance=as_flag("is_unbalance", get("is_unbalance", False)),
 		scale_pos_weight=None
 		if scale_pos_weight is None
-		else _real("scale_pos_weight", scale_pos_weight, low=0, open_low=True),
-		sigmoid=_real("sigmoid", get("sigmoid", 1.0), low=0, open_low=True),
-		boost_from_average=_flag("boost_from_average", get("boost_from_average", True)),
-		reg_sqrt=_flag("reg_sqrt", get("reg_sqrt", False)),
-		alpha=_real("alpha", get("alpha", 0.9), low=0, open_low=True),
-		fair_c=_real("fair_c", get("fair_c", 1.0), low=0, open_low=True),
-		poisson_max_delta_step=_real(
+		else as_real("scale_pos_weight", scale_pos_weight, low=0, open_low=True),
+		sigmoid=as_real("sigmoid", get("sigmoid", 1.0), low=0, open_low=True),
+		boost_from_average=as_flag("boost_from_average", get("boost_from_average", True)),
+		reg_sqrt=as_flag("reg_sqrt", get("reg_sqrt", False)),
+		alpha=as_real("alpha", get("alpha", 0.9), low=0, open_low=True),
+		fair_c=as_real("fair_c", get("fair_c", 1.0), low=0, open_low=True),
+		poisson_max_delta_step=as_real(
 			"poisson_max_delta_step", get("poisson_max_delta_step", 0.7), low=0, open_low=True
 		),
-		tweedie_variance_power=_real(
+		tweedie_variance_power=as_real(
 			"tweedie_variance_power",
 			get("tweedie_variance_power", 1.5),
 			low=1,
@@ -388,12 +389,12 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> LGBMParams:
 			open_high=True,
 		),
 		metric=get("metric", None),
-		multi_error_top_k=_integer("multi_error_top_k", get("multi_error_top_k", 1), low=1),
+		multi_error_top_k=as_integer("multi_error_top_k", get("multi_error_top_k", 1), low=1),
 		auc_mu_weights=get("auc_mu_weights", None),
 		seeds=_seeds(get("seed", None), given),
 	)
 	for name in ("is_enable_sparse", "enable_bundle"):
-		_flag(name, get(name, True))
+		as_flag(name, get(name, True))
 
 	_check_combinations(params)
 
@@ -408,9 +409,9 @@ def prediction_options(kwargs: Mapping[str, Any]) -> PredictionOptions:
 		return next((given[alias] for alias in ALIASES[name] if alias in given), default)
 
 	return PredictionOptions(
-		_flag("pred_early_stop", get("pred_early_stop", False)),
-		_integer("pred_early_stop_freq", get("pred_early_stop_freq", 10), low=1),
-		_real("pred_early_stop_margin", get("pred_early_stop_margin", 10.0)),
+		as_flag("pred_early_stop", get("pred_early_stop", False)),
+		as_integer("pred_early_stop_freq", get("pred_early_stop_freq", 10), low=1),
+		as_real("pred_early_stop_margin", get("pred_early_stop_margin", 10.0)),
 	)
 
 
@@ -429,7 +430,7 @@ def objective_aliases(kwargs: Mapping[str, Any]) -> list[str]:
 def _iterations(n_estimators: object, given: Mapping[str, Any]) -> int:
 	found = {name: given[name] for name in ITERATIONS if name in given}
 	value = next(iter(found.values()), n_estimators)
-	number = _integer("num_iterations", value)
+	number = as_integer("num_iterations", value)
 	if any(other != value for other in found.values()):
 		listed = ", ".join(f"{name}={found[name]}" for name in sorted(found))
 		warnings.warn(
@@ -474,7 +475,7 @@ def _seeds(seed: object, given: Mapping[str, Any]) -> Seeds:
 			seed = int(seed.randint(MAX_SEED))
 		elif isinstance(seed, np.random.Generator):
 			seed = int(seed.integers(MAX_SEED))
-		number = _integer("seed", seed)
+		number = as_integer("seed", seed)
 		derived = np.random.default_rng(number % 2**64).integers(MAX_SEED, size=6).tolist()
 
 	names = (
@@ -485,68 +486,12 @@ def _seeds(seed: object, given: Mapping[str, Any]) -> Seeds:
 		"extra_seed",
 	)
 	found = [
-		_integer(name, next((given[a] for a in ALIASES[name] if a in given), default))
+		as_integer(name, next((given[a] for a in ALIASES[name] if a in given), default))
 		for name, default in zip(names, derived[:-1], strict=True)
 	]
 
 	return Seeds(*found, quantization=derived[-1])
 
 
-def _integer(name: str, value: object, *, low: int | None = None, high: int | None = None) -> int:
-	if isinstance(value, bool) or not isinstance(value, int | np.integer):
-		raise ValueError(f"{name} must be an integer, got {value!r}")
-	if (low is not None and value < low) or (high is not None and value > high):
-		raise ValueError(f"{name} must be {_range(low, high)}, got {value!r}")
-
-	return int(value)
-
-
-def _real(
-	name: str,
-	value: object,
-	*,
-	low: float | None = None,
-	high: float | None = None,
-	open_low: bool = False,
-	open_high: bool = False,
-) -> float:
-	if isinstance(value, bool) or not isinstance(value, int | float | np.integer | np.floating):
-		raise ValueError(f"{name} must be a real number, got {value!r}")
-
-	number = float(value)
-	below = low is not None and (number <= low if open_low else number < low)
-	above = high is not None and (number >= high if open_high else number > high)
-	if not np.isfinite(number) or below or above:
-		condition = _range(low, high, open_low=open_low, open_high=open_high)
-		expected = f"a finite number {condition}" if condition else "a finite number"
-		raise ValueError(f"{name} must be {expected}, got {value!r}")
-
-	return number
-
-
 def _fraction(name: str, value: object) -> float:
-	return _real(name, value, low=0, high=1, open_low=True)
-
-
-def _range(
-	low: float | None,
-	high: float | None,
-	*,
-	open_low: bool = False,
-	open_high: bool = False,
-) -> str:
-	if low is None and high is None:
-		return ""
-	if high is None:
-		return f"{'greater than' if open_low else 'at least'} {low}"
-	if low is None:
-		return f"{'less than' if open_high else 'at most'} {high}"
-
-	return f"in {'(' if open_low else '['}{low}, {high}{')' if open_high else ']'}"
-
-
-def _flag(name: str, value: object) -> bool:
-	if not isinstance(value, bool | int | np.integer) or value not in (0, 1):
-		raise ValueError(f"{name} must be a boolean, got {value!r}")
-
-	return bool(value)
+	return as_real(name, value, low=0, high=1, open_low=True)

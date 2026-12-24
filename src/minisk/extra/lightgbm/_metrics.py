@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from minisk._core.roc import ranked_totals, roc_area
+from minisk._core.roc import class_pair_areas, ranked_totals, roc_area
 from minisk._core.scores import r2
 from minisk._losses.fair import Fair
 from minisk._losses.huber import Huber
@@ -142,7 +142,7 @@ def _function(
 			return lambda y, p, w: _mean((p >= _of_labels(p, y)).sum(axis=1) > top_k, w)
 		case "auc_mu":
 			costs = _auc_mu_costs(params.auc_mu_weights, objective.n_outputs)
-			return lambda y, p, w: _auc_mu(y, p, w, costs)
+			return lambda y, p, w: float(np.mean(class_pair_areas(y, p, w, costs)))
 		case "cross_entropy":
 			return lambda y, p, w: _mean(_cross_entropy(y, p), w)
 		case "cross_entropy_lambda":
@@ -222,19 +222,6 @@ def _average_precision(y: np.ndarray, p: np.ndarray, w: np.ndarray) -> float:
 	precisions = np.divide(true[1:], totals, out=np.zeros(len(totals)), where=totals > 0)
 
 	return float(steps @ precisions / true[-1])
-
-
-def _auc_mu(y: np.ndarray, raw: np.ndarray, w: np.ndarray, costs: np.ndarray) -> float:
-	"""Mean area over the pairs of classes, each told apart by the difference of their costs."""
-	n_classes = len(costs)
-	areas = []
-	for a in range(n_classes):
-		for b in range(a + 1, n_classes):
-			pair = (y == a) | (y == b)
-			scores = raw[pair] @ (costs[b] - costs[a])
-			areas.append(roc_area(*ranked_totals(y[pair] == a, scores, w[pair])))
-
-	return float(np.mean(areas))
 
 
 def _auc_mu_costs(given: object, n_classes: int) -> np.ndarray:

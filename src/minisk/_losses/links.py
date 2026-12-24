@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from minisk._core.numeric import sigmoid
+
 
 class IdentityLink:
 	"""Link of losses that predict their raw predictions themselves."""
@@ -25,3 +27,15 @@ class LogLink:
 	def inverse_link(self, raw: np.ndarray) -> np.ndarray:
 		"""Prediction given by each raw prediction."""
 		return np.exp(raw)
+
+
+class LogitLink:
+	"""Link of losses that predict the sigmoid of their raw predictions."""
+
+	def link(self, prediction: np.ndarray) -> np.ndarray:
+		"""Raw prediction that gives each prediction."""
+		return np.log(prediction) - np.log1p(-prediction)
+
+	def inverse_link(self, raw: np.ndarray) -> np.ndarray:
+		"""Prediction given by each raw prediction."""
+		return sigmoid(raw)

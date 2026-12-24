@@ -49,3 +49,6 @@ extend-ignore-names = [
 	"Y_norm_squared",
 	"return_X_y",
 ]
+
+[tool.ruff.lint.flake8-builtins]
+ignorelist = ["type"]

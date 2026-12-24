@@ -3,10 +3,11 @@
 import numpy as np
 
 from minisk._core.numeric import sigmoid
+from minisk._losses.links import LogitLink
 from minisk._losses.loss import sample_sums
 
 
-class Logistic:
+class Logistic(LogitLink):
 	"""Negative log-likelihood of targets in [0, 1] under the sigmoid of the raw prediction."""
 
 	def loss(self, y_true: np.ndarray, raw: np.ndarray) -> np.ndarray:
@@ -22,11 +23,3 @@ class Logistic:
 		probabilities = sigmoid(raw)
 
 		return probabilities * (1 - probabilities)
-
-	def link(self, prediction: np.ndarray) -> np.ndarray:
-		"""Raw prediction that gives each prediction."""
-		return np.log(prediction) - np.log1p(-prediction)
-
-	def inverse_link(self, raw: np.ndarray) -> np.ndarray:
-		"""Prediction given by each raw prediction."""
-		return sigmoid(raw)
