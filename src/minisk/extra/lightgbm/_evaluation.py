@@ -9,10 +9,12 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk.extra.lightgbm._data import as_samples, as_weights, squeezed
-from minisk.extra.lightgbm._metrics import Metric, check_metric_data, metric_for
+from minisk._ranking.groups import Groups
+from minisk.extra.lightgbm._data import as_samples, as_single, as_weights, squeezed
+from minisk.extra.lightgbm._metrics import Metric, metric_for
 from minisk.extra.lightgbm._objectives import UNSET, CustomObjective, LGBMObjective
 from minisk.extra.lightgbm._parameters import LGBMParams
+from minisk.extra.lightgbm._ranking_metrics import RankingMetric, ranking_metrics_for
 
 type MetricFunction = Callable[..., Any]
 type EvalMetric = str | MetricFunction | Sequence[str | MetricFunction] | None
@@ -25,7 +27,7 @@ ERRORS = {"error", "binary_error", "multi_error"}
 
 @dataclass(frozen=True)
 class EvaluationSet:
-	"""Samples, labels, weights and starting raw scores of one evaluation set."""
+	"""Samples, labels, weights, starting raw scores and any groups of one evaluation set."""
 
 	name: str
 	samples: np.ndarray
@@ -33,6 +35,7 @@ class EvaluationSet:
 	weights: np.ndarray | None
 	init_score: ArrayLike | None
 	training: bool
+	groups: Groups | None = None
 
 
 class UserMetric:
@@ -48,13 +51,20 @@ class UserMetric:
 			)
 
 	def values(
-		self, labels: np.ndarray, predictions: np.ndarray, weights: np.ndarray | None
+		self,
+		labels: np.ndarray,
+		predictions: np.ndarray,
+		weights: np.ndarray | None,
+		groups: Groups | None,
 	) -> list[tuple[str, float, bool]]:
 		"""Name and value of each metric, and whether a larger value is better."""
 		single = None if weights is None else weights.astype(np.float32)
-		arguments = [labels.astype(np.float32), predictions, single, None]
+		sizes = None if groups is None else groups.sizes.astype(np.int32)
+		arguments = [labels.astype(np.float32), predictions, single, sizes]
+
 		found = self.function(*arguments[: self.n_arguments])
 		found = found if isinstance(found, list) else [found]
+
 		if not found or any(not isinstance(one, tuple) or len(one) != 3 for one in found):
 			raise TypeError(
 				"Self-defined eval function should return (name, value, is_higher_better) "
@@ -69,7 +79,7 @@ class Evaluation:
 
 	def __init__(
 		self,
-		metrics: list[Metric],
+		metrics: list[Metric | RankingMetric],
 		user_metrics: list[UserMetric],
 		sets: list[EvaluationSet],
 		objective: LGBMObjective,
@@ -80,12 +90,12 @@ class Evaluation:
 		self.objective = objective
 		# The training data comes first wherever it was given.
 		self.sets = [
-			replace(data, labels=_single(data.labels), weights=_single_weights(data.weights))
+			replace(data, labels=as_single(data.labels), weights=_single_weights(data.weights))
 			for data in sorted(sets, key=lambda data: not data.training)
 		]
 		for metric in metrics:
 			for data in self.sets:
-				check_metric_data(metric, data.labels, data.weights)
+				metric.check(data.labels, data.weights, data.groups)
 
 		self.patience = _patience(params, sets, has_metrics=bool(metrics or user_metrics))
 		self.min_delta = params.early_stopping_min_delta
@@ -123,15 +133,19 @@ class Evaluation:
 		values = [
 			(
 				metric.name,
-				metric.function(
-					data.labels, raw if metric.uses_raw_scores else predictions, weights
+				metric.value(
+					data.labels,
+					raw if metric.uses_raw_scores else predictions,
+					weights,
+					data.groups,
 				),
 				metric.maximize,
 			)
 			for metric in self.metrics
 		]
+
 		for metric in self.user_metrics:
-			values += metric.values(data.labels, predictions, data.weights)
+			values += metric.values(data.labels, predictions, data.weights, data.groups)
 
 		names = [name for name, _, _ in values]
 		if len(set(names)) < len(names):
@@ -228,7 +242,8 @@ def evaluation_metrics(
 	params: LGBMParams,
 	*,
 	classifier: bool,
-) -> tuple[list[Metric], list[UserMetric]]:
+	ranks: bool,
+) -> tuple[list[Metric | RankingMetric], list[UserMetric]]:
 	"""Metrics given to ``fit``, then those of the model or else of its objective."""
 	listed = list(eval_metric) if isinstance(eval_metric, list | tuple) else [eval_metric]
 	listed = [metric for metric in listed if metric is not None]
@@ -244,18 +259,21 @@ def evaluation_metrics(
 	of_model = _model_metrics(params.metric)
 	if not of_model:
 		if isinstance(objective, CustomObjective):
-			default = "binary_logloss" if classifier else "l2"
+			default = "binary_logloss" if classifier else "ndcg" if ranks else "l2"
 			of_model = ["multi_logloss" if multiclass else default]
 		else:
 			of_model = [str(objective_given)]
 
 	# A name given in both places keeps the later one.
 	used = [names for names in given if names not in of_model] + of_model
-	found: dict[str, Metric] = {}
+	found: dict[str, Metric | RankingMetric] = {}
+
 	for name in ",".join(used).lower().split(","):
 		if name and name not in UNSET:
-			metric = metric_for(name, params, objective)
-			found.setdefault(metric.name, metric)
+			ranking = ranking_metrics_for(name, params, objective)
+
+			for metric in ranking or [metric_for(name, params, objective)]:
+				found.setdefault(metric.name, metric)
 
 	return list(found.values()), [UserMetric(metric) for metric in listed if callable(metric)]
 
@@ -317,9 +335,5 @@ def _patience(params: LGBMParams, sets: list[EvaluationSet], *, has_metrics: boo
 	return 0
 
 
-def _single(values: np.ndarray) -> np.ndarray:
-	return values.astype(np.float32).astype(np.float64)
-
-
 def _single_weights(weights: np.ndarray | None) -> np.ndarray | None:
-	return None if weights is None else _single(weights)
+	return None if weights is None else as_single(weights)

@@ -8,7 +8,16 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk.extra.xgboost._data import QueryGroups, as_ranking_scores, as_target_columns, squeezed
+from minisk.extra.xgboost._data import (
+	Categories,
+	QueryGroups,
+	as_margins,
+	as_ranking_scores,
+	as_sample_weights,
+	as_samples,
+	as_target_columns,
+	squeezed,
+)
 from minisk.extra.xgboost._metrics import MAXIMIZED, Metric, metric_for
 from minisk.extra.xgboost._ranking_metrics import RankingMetric, ranking_metric_for
 
@@ -185,6 +194,27 @@ def paired_eval_sets(
 		paired.append((samples, as_target_columns(y, len(samples)), weight, margin, query))
 
 	return paired
+
+
+def evaluation_sets(
+	given: list[GivenSet], categories: Categories, missing: float, base: np.ndarray
+) -> list[EvaluationSet]:
+	"""Evaluation sets as the training reads them, whose raw scores start from ``base``."""
+	sets = []
+	for X, targets, sample_weight, base_margin, query in given:
+		samples = categories.encode(as_samples(X, missing, fitting=False))
+		if samples.shape[1] != len(categories.counts):
+			raise ValueError(
+				f"Feature shape mismatch, expected: {len(categories.counts)}, "
+				f"got {samples.shape[1]}"
+			)
+
+		weights = as_sample_weights(sample_weight, len(samples))
+		margins = as_margins(base_margin, len(samples), len(base))
+		margins = np.tile(base, (len(samples), 1)) if margins is None else margins
+		sets.append(EvaluationSet(samples, targets, weights, margins, query))
+
+	return sets
 
 
 def _user_metric(function: UserMetric) -> Metric:

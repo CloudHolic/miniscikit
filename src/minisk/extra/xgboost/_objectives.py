@@ -1,13 +1,13 @@
 """Objectives: the gradients that each trains on, its starting score and its predictions."""
 
 import inspect
-import warnings
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.caller import warn_caller
 from minisk._core.numeric import sigmoid, softmax
 from minisk._losses.gamma import Gamma
 from minisk._losses.logistic import Logistic
@@ -28,7 +28,6 @@ MIN_SQUARED_LOG_HESSIAN = 1e-6
 SMALLEST_HESSIAN = float(np.finfo(np.float32).tiny)
 SMALLEST_PROBABILITY = 1e-6
 QUANTILE_SMOOTHING = 0.04
-DEFAULT_MAX_DELTA_STEP = {"count:poisson": 0.7}
 RANKING = ("rank:ndcg", "rank:map", "rank:pairwise")
 
 
@@ -535,11 +534,10 @@ class CustomObjective(XGBObjective):
 	def _as_columns(self, values: Any, shape: tuple[int, int]) -> np.ndarray:
 		array = np.asarray(values, dtype=np.float64)
 		if array.shape == (shape[0] * shape[1],) and shape[1] > 1:
-			warnings.warn(
+			warn_caller(
 				"Since 2.1.0, the shape of the gradient and hessian is required to be "
 				"(n_samples, n_targets) or (n_samples, n_classes).",
 				FutureWarning,
-				stacklevel=6,
 			)
 			array = array.reshape(shape)
 		if array.size != shape[0] * shape[1]:

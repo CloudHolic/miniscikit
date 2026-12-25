@@ -1,6 +1,10 @@
-"""Percentiles that set the leaves of the objectives fitted to a quantile of the residuals."""
+"""New values for the leaves of a grown tree, such as percentiles of the residuals."""
 
 import numpy as np
+
+from minisk._boosting.leaf_values import renew_leaves
+from minisk._trees.structure import Tree
+from minisk.extra.lightgbm._second_order import LGBMSecondOrder
 
 
 def percentile(values: np.ndarray, alpha: float, weights: np.ndarray | None = None) -> float:
@@ -28,3 +32,37 @@ def percentile(values: np.ndarray, alpha: float, weights: np.ndarray | None = No
 		return float(low)
 
 	return float(low + (target - cumulative[position - 1]) / weight * (high - low))
+
+
+def with_percentiles(
+	tree: Tree,
+	samples: np.ndarray,
+	rows: np.ndarray,
+	residuals: np.ndarray,
+	alpha: float,
+	weights: np.ndarray | None,
+) -> Tree:
+	"""``tree`` with the ``alpha`` quantile of the ``residuals`` in each leaf."""
+
+	def value(members: np.ndarray) -> float:
+		found = None if weights is None else weights[members]
+		return percentile(residuals[members], alpha, found)
+
+	return renew_leaves(tree, samples, rows, value)
+
+
+def with_raw_values(
+	tree: Tree,
+	samples: np.ndarray,
+	rows: np.ndarray,
+	gradients: np.ndarray,
+	hessians: np.ndarray,
+	second_order: LGBMSecondOrder,
+) -> Tree:
+	"""``tree`` with the values of its leaves from the gradients before they were rounded."""
+
+	def value(members: np.ndarray) -> float:
+		sums = np.array([hessians[members].sum(), gradients[members].sum()])
+		return float(second_order.raw_value(sums))
+
+	return renew_leaves(tree, samples, rows, value)

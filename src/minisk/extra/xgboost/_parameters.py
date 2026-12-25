@@ -1,6 +1,5 @@
 """Values of the parameters, with their defaults, aliases and checks."""
 
-import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -8,6 +7,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.caller import warn_caller
 from minisk._core.inputs import as_flag, as_integer, as_real
 from minisk._core.parameters import check_choice
 from minisk.extra.xgboost._constraints import InteractionConstraints, MonotoneConstraints
@@ -39,6 +39,7 @@ KNOWN = {
 	"disable_default_eval_metric",
 }
 MAX_SEED = 2**32
+DEFAULT_MAX_DELTA_STEP = {"count:poisson": 0.7}
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ class XGBParams:
 	learning_rate: float
 	gamma: float
 	min_child_weight: float
-	max_delta_step: float | None
+	max_delta_step: float
 	subsample: float
 	gradient_based: bool
 	colsample_bytree: float
@@ -140,9 +141,9 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> XGBParams:
 		learning_rate=_real("learning_rate", get("learning_rate", 0.3)),
 		gamma=_real("gamma", get("gamma", 0.0)),
 		min_child_weight=_real("min_child_weight", get("min_child_weight", 1.0)),
-		max_delta_step=None
-		if values["max_delta_step"] is None
-		else _real("max_delta_step", values["max_delta_step"]),
+		max_delta_step=_real(
+			"max_delta_step", get("max_delta_step", _default_max_delta_step(values["objective"]))
+		),
 		subsample=_fraction("subsample", get("subsample", 1.0)),
 		gradient_based=_choice(
 			"sampling_method", get("sampling_method", "uniform"), ("uniform", "gradient_based")
@@ -223,7 +224,7 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> XGBParams:
 def warn_unused(names: Sequence[str]) -> None:
 	"""Warn that parameters with these names have no effect."""
 	listed = ", ".join(f'"{name}"' for name in names)
-	warnings.warn(f"Parameters: {{ {listed} }} are not used.", UserWarning, stacklevel=4)
+	warn_caller(f"Parameters: {{ {listed} }} are not used.", UserWarning)
 
 
 def importance_type_of(value: object) -> str:
@@ -231,6 +232,10 @@ def importance_type_of(value: object) -> str:
 	return _choice(
 		"importance_type", value, ("weight", "gain", "cover", "total_gain", "total_cover")
 	)
+
+
+def _default_max_delta_step(objective: object) -> float:
+	return DEFAULT_MAX_DELTA_STEP.get(objective, 0.0) if isinstance(objective, str) else 0.0
 
 
 def _check_combinations(params: XGBParams) -> None:

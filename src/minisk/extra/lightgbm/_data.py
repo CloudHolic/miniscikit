@@ -2,10 +2,13 @@
 
 import warnings
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.inputs import as_whole_numbers
+from minisk._ranking.groups import Groups
 from minisk.exceptions import DataConversionWarning
 
 AUTO = "auto"
@@ -17,6 +20,22 @@ UNKNOWN_LABEL_HINT = (
 
 type FeatureName = Sequence[str] | str
 type CategoricalFeature = Sequence[int] | Sequence[str] | str
+
+
+@dataclass(frozen=True)
+class TrainingData:
+	"""Samples and targets, with any weights, starting raw scores and groups."""
+
+	samples: np.ndarray
+	targets: np.ndarray
+	weights: np.ndarray | None
+	init_scores: np.ndarray | None
+	groups: Groups | None
+
+
+def as_single(values: np.ndarray) -> np.ndarray:
+	"""``values`` rounded to single precision, still as float64."""
+	return values.astype(np.float32).astype(np.float64)
 
 
 def as_samples(X: ArrayLike, owner: str, *, fitting: bool) -> np.ndarray:
@@ -130,6 +149,20 @@ def as_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray | 
 	return weights
 
 
+def as_groups(group: ArrayLike | None, n_samples: int) -> Groups:
+	"""Groups of neighboring samples given by their sizes."""
+	if group is None:
+		raise ValueError("Should set group for ranking task")
+
+	sizes = as_whole_numbers("group", group, low=1).astype(np.int64)
+	if sizes.sum() != n_samples:
+		raise ValueError(
+			f"Sum of query counts ({sizes.sum()}) differs from the length of #data ({n_samples})"
+		)
+
+	return Groups(np.repeat(np.arange(len(sizes)), sizes))
+
+
 def as_init_scores(
 	init_score: ArrayLike | None, n_samples: int, n_outputs: int
 ) -> np.ndarray | None:
@@ -217,6 +250,22 @@ def warn_overridden(categorical_feature: CategoricalFeature, aliases: list[str])
 
 	for alias in aliases:
 		warnings.warn(f"{alias} in param dict is overridden.", UserWarning, stacklevel=4)
+
+
+def check_degrees(labels: np.ndarray, n_degrees: int) -> None:
+	"""Raise an error if a label is not one of the first ``n_degrees`` degrees of relevance."""
+	broken = np.flatnonzero(labels != np.floor(labels))
+	if len(broken):
+		raise ValueError(
+			f"label should be int type (met {labels[broken[0]]:f}) for ranking task,\n"
+			"for the gain of label, please set the label_gain parameter"
+		)
+	if (labels < 0).any():
+		raise ValueError(f"Label should be non-negative (met {labels.min():f}) for ranking task")
+	if (labels >= n_degrees).any():
+		raise ValueError(
+			f"Label {labels.max():g} is not less than the number of label mappings ({n_degrees})"
+		)
 
 
 def squeezed(values: np.ndarray) -> np.ndarray:

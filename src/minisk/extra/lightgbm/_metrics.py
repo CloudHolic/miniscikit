@@ -10,6 +10,7 @@ from minisk._core.roc import class_pair_areas, ranked_totals, roc_area
 from minisk._core.scores import r2
 from minisk._losses.fair import Fair
 from minisk._losses.huber import Huber
+from minisk._ranking.groups import Groups
 from minisk.extra.lightgbm._objectives import CustomObjective, LGBMObjective
 from minisk.extra.lightgbm._parameters import LGBMParams
 
@@ -30,17 +31,6 @@ NAMES = {
 	**{name: name for name in ("gamma", "gamma_deviance", "auc", "average_precision")},
 	**{name: name for name in ("binary_error", "multi_error", "auc_mu")},
 }
-RANKING = {
-	"ndcg",
-	"lambdarank",
-	"rank_xendcg",
-	"xendcg",
-	"xe_ndcg",
-	"xe_ndcg_mart",
-	"xendcg_mart",
-	"map",
-	"mean_average_precision",
-}
 MULTICLASS = {"multi_logloss", "multi_error", "auc_mu"}
 MAXIMIZED = {"auc", "average_precision", "auc_mu", "r2"}
 SMALLEST_PROBABILITY = 1e-15
@@ -59,11 +49,35 @@ class Metric:
 	maximize: bool
 	uses_raw_scores: bool
 
+	def check(self, labels: np.ndarray, weights: np.ndarray | None, groups: Groups | None) -> None:
+		"""Raise an error if the metric is not defined for these labels or weights."""
+		name = self.name
+		if name in ("gamma", "gamma_deviance") and (labels <= 0).any():
+			raise ValueError(f"[{name}]: labels must be positive, got {labels.min():g}")
+		if name in ("cross_entropy", "cross_entropy_lambda", "kullback_leibler"):
+			outside = np.flatnonzero((labels < 0) | (labels > 1))
+			if len(outside):
+				index = int(outside[0])
+				raise ValueError(
+					f"[{name}]: does not tolerate element [#{index} = {labels[index]:g}] "
+					"outside [0, 1]"
+				)
+		if name == "cross_entropy_lambda" and weights is not None and (weights <= 0).any():
+			raise ValueError(f"[{name}]: all weights must be positive")
+
+	def value(
+		self,
+		labels: np.ndarray,
+		predictions: np.ndarray,
+		weights: np.ndarray,
+		groups: Groups | None,
+	) -> float:
+		"""Value of the metric for these ``predictions``."""
+		return self.function(labels, predictions, weights)
+
 
 def metric_for(name: str, params: LGBMParams, objective: LGBMObjective) -> Metric:
 	"""Metric with any of its names, for the predictions of ``objective``."""
-	if name in RANKING:
-		raise ValueError(f"Metric {name} requires query information")
 	if name not in NAMES:
 		raise ValueError(f"Unknown metric: {name!r}")
 
@@ -75,22 +89,6 @@ def metric_for(name: str, params: LGBMParams, objective: LGBMObjective) -> Metri
 	recorded = f"{name}@{top_k}" if name == "multi_error" and top_k != 1 else name
 
 	return Metric(recorded, _function(name, params, objective), name in MAXIMIZED, name == "auc_mu")
-
-
-def check_metric_data(metric: Metric, labels: np.ndarray, weights: np.ndarray | None) -> None:
-	"""Raise an error if ``metric`` is not defined for these labels or weights."""
-	name = metric.name
-	if name in ("gamma", "gamma_deviance") and (labels <= 0).any():
-		raise ValueError(f"[{name}]: labels must be positive, got {labels.min():g}")
-	if name in ("cross_entropy", "cross_entropy_lambda", "kullback_leibler"):
-		outside = np.flatnonzero((labels < 0) | (labels > 1))
-		if len(outside):
-			index = int(outside[0])
-			raise ValueError(
-				f"[{name}]: does not tolerate element [#{index} = {labels[index]:g}] outside [0, 1]"
-			)
-	if name == "cross_entropy_lambda" and weights is not None and (weights <= 0).any():
-		raise ValueError(f"[{name}]: all weights must be positive")
 
 
 def _function(

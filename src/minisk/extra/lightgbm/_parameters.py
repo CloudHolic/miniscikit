@@ -6,9 +6,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from numpy.typing import ArrayLike
 
-from minisk._core.inputs import as_flag, as_integer, as_real
+from minisk._core.caller import warn_caller
+from minisk._core.inputs import as_flag, as_integer, as_real, as_whole_numbers
 from minisk._core.parameters import check_choice
+from minisk._ranking.gains import exponential_gains
 
 # Every name of each parameter, the earlier winning when several are given.
 ALIASES = {
@@ -47,6 +50,7 @@ ALIASES = {
 	),
 	"bagging_freq": ("bagging_freq", "subsample_freq"),
 	"bagging_seed": ("bagging_seed", "bagging_fraction_seed"),
+	"bagging_by_query": ("bagging_by_query",),
 	"feature_fraction": ("feature_fraction", "sub_feature", "colsample_bytree"),
 	"feature_fraction_bynode": (
 		"feature_fraction_bynode",
@@ -142,7 +146,12 @@ ALIASES = {
 	"fair_c": ("fair_c",),
 	"poisson_max_delta_step": ("poisson_max_delta_step",),
 	"tweedie_variance_power": ("tweedie_variance_power",),
+	"objective_seed": ("objective_seed",),
+	"lambdarank_truncation_level": ("lambdarank_truncation_level",),
+	"lambdarank_norm": ("lambdarank_norm",),
+	"label_gain": ("label_gain",),
 	"metric": ("metric", "metrics", "metric_types"),
+	"eval_at": ("eval_at", "ndcg_eval_at", "ndcg_at", "map_eval_at", "map_at"),
 	"multi_error_top_k": ("multi_error_top_k",),
 	"auc_mu_weights": ("auc_mu_weights",),
 }
@@ -163,8 +172,10 @@ KNOWN = {*(name for names in ALIASES.values() for name in names), *ITERATIONS, *
 BOOSTING = {"gbdt": "gbdt", "gbrt": "gbdt", "dart": "dart", "rf": "rf", "random_forest": "rf"}
 DEFAULT_SEEDS = {"bagging": 3, "feature_fraction": 2, "data_random": 1, "drop": 4, "extra": 6}
 QUANTIZATION_SEED = 7
+OBJECTIVE_SEED = 5
 MAX_SEED = 2**31
 MAX_LEAVES = 131072
+N_DEGREES = 31
 
 
 @dataclass(frozen=True)
@@ -177,6 +188,7 @@ class Seeds:
 	drop: int
 	extra: int
 	quantization: int
+	objective: int
 
 
 @dataclass(frozen=True)
@@ -195,6 +207,7 @@ class LGBMParams:
 	pos_bagging_fraction: float
 	neg_bagging_fraction: float
 	bagging_freq: int
+	bagging_by_query: bool
 	feature_fraction: float
 	feature_fraction_bynode: float
 	extra_trees: bool
@@ -251,7 +264,11 @@ class LGBMParams:
 	fair_c: float
 	poisson_max_delta_step: float
 	tweedie_variance_power: float
+	lambdarank_truncation_level: int
+	lambdarank_norm: bool
+	label_gain: np.ndarray
 	metric: object
+	eval_at: list[int]
 	multi_error_top_k: int
 	auc_mu_weights: object
 	seeds: Seeds
@@ -314,6 +331,7 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> LGBMParams:
 		pos_bagging_fraction=_fraction("pos_bagging_fraction", get("pos_bagging_fraction", 1.0)),
 		neg_bagging_fraction=_fraction("neg_bagging_fraction", get("neg_bagging_fraction", 1.0)),
 		bagging_freq=as_integer("bagging_freq", get("bagging_freq", 0)),
+		bagging_by_query=as_flag("bagging_by_query", get("bagging_by_query", False)),
 		feature_fraction=_fraction("feature_fraction", get("feature_fraction", 1.0)),
 		feature_fraction_bynode=_fraction(
 			"feature_fraction_bynode", get("feature_fraction_bynode", 1.0)
@@ -388,7 +406,13 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> LGBMParams:
 			high=2,
 			open_high=True,
 		),
+		lambdarank_truncation_level=as_integer(
+			"lambdarank_truncation_level", get("lambdarank_truncation_level", 30), low=1
+		),
+		lambdarank_norm=as_flag("lambdarank_norm", get("lambdarank_norm", True)),
+		label_gain=_label_gain(get("label_gain", [])),
 		metric=get("metric", None),
+		eval_at=_eval_at(get("eval_at", [])),
 		multi_error_top_k=as_integer("multi_error_top_k", get("multi_error_top_k", 1), low=1),
 		auc_mu_weights=get("auc_mu_weights", None),
 		seeds=_seeds(get("seed", None), given),
@@ -419,7 +443,7 @@ def warn_unknown(kwargs: Mapping[str, Any]) -> None:
 	"""Warn about each parameter that has no effect because its name is not known."""
 	for name, value in kwargs.items():
 		if name not in KNOWN and value is not None:
-			warnings.warn(f"Unknown parameter: {name}", UserWarning, stacklevel=4)
+			warn_caller(f"Unknown parameter: {name}", UserWarning)
 
 
 def objective_aliases(kwargs: Mapping[str, Any]) -> list[str]:
@@ -467,16 +491,40 @@ def _check_combinations(params: LGBMParams) -> None:
 		)
 
 
+def _label_gain(value: ArrayLike) -> np.ndarray:
+	gains = np.asarray(value)
+	if gains.shape == (0,):
+		return exponential_gains(np.arange(N_DEGREES))
+	if (
+		gains.ndim != 1
+		or gains.dtype.kind not in "biuf"
+		or not np.isfinite(gains).all()
+		or gains[0] < 0
+		or (gains[1:] < gains[:-1]).any()
+	):
+		raise ValueError(
+			f"label_gain must be finite numbers from at least 0 that never decrease, got {value!r}"
+		)
+
+	return gains.astype(np.float64)
+
+
+def _eval_at(value: ArrayLike) -> list[int]:
+	places = as_whole_numbers("eval_at", np.atleast_1d(value), low=1).astype(np.int64)
+
+	return np.unique(places).tolist() or [1, 2, 3, 4, 5]
+
+
 def _seeds(seed: object, given: Mapping[str, Any]) -> Seeds:
 	if seed is None:
-		derived = [*DEFAULT_SEEDS.values(), QUANTIZATION_SEED]
+		derived = [*DEFAULT_SEEDS.values(), QUANTIZATION_SEED, OBJECTIVE_SEED]
 	else:
 		if isinstance(seed, np.random.RandomState):
 			seed = int(seed.randint(MAX_SEED))
 		elif isinstance(seed, np.random.Generator):
 			seed = int(seed.integers(MAX_SEED))
 		number = as_integer("seed", seed)
-		derived = np.random.default_rng(number % 2**64).integers(MAX_SEED, size=6).tolist()
+		derived = np.random.default_rng(number % 2**64).integers(MAX_SEED, size=7).tolist()
 
 	names = (
 		"bagging_seed",
@@ -485,12 +533,15 @@ def _seeds(seed: object, given: Mapping[str, Any]) -> Seeds:
 		"drop_seed",
 		"extra_seed",
 	)
+
+	*defaults, quantization, objective = derived
 	found = [
 		as_integer(name, next((given[a] for a in ALIASES[name] if a in given), default))
-		for name, default in zip(names, derived[:-1], strict=True)
+		for name, default in zip(names, defaults, strict=True)
 	]
+	objective = as_integer("objective_seed", given.get("objective_seed", objective))
 
-	return Seeds(*found, quantization=derived[-1])
+	return Seeds(*found, quantization=quantization, objective=objective % 2**64)
 
 
 def _fraction(name: str, value: object) -> float:

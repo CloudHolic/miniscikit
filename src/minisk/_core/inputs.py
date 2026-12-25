@@ -94,6 +94,21 @@ def as_integer(name: str, value: object, *, low: int | None = None, high: int | 
 	return int(value)
 
 
+def as_whole_numbers(name: str, values: ArrayLike, *, low: int | None = None) -> np.ndarray:
+	"""``values`` as a vector of whole numbers of any type, none of them below ``low``."""
+	numbers = np.asarray(values)
+	if numbers.ndim == 2 and numbers.shape[1] == 1:
+		numbers = numbers[:, 0]
+	if numbers.ndim != 1 or numbers.dtype.kind not in "biuf":
+		raise ValueError(f"{name} must be a 1D array of integers, got {values!r}")
+	if numbers.dtype.kind == "f" and not (np.isfinite(numbers) & (numbers % 1 == 0)).all():
+		raise ValueError(f"{name} must hold integers only")
+	if low is not None and (numbers < low).any():
+		raise ValueError(f"{name} must hold integers of at least {low}, got {numbers.min()}")
+
+	return numbers
+
+
 def as_real(
 	name: str,
 	value: object,

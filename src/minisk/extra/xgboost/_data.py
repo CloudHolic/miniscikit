@@ -6,12 +6,23 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.inputs import as_whole_numbers
 from minisk._ranking.gains import exponential_gains
 from minisk._ranking.groups import Groups
 
 MAX_CATEGORY = 2**24
 MAX_DEGREE = 31
 FEATURE_TYPES = {"q": False, "float": False, "int": False, "i": False, "c": True}
+
+
+@dataclass(frozen=True)
+class TrainingData:
+	"""Samples with their targets, weights and starting raw scores."""
+
+	samples: np.ndarray
+	targets: np.ndarray
+	weights: np.ndarray
+	margins: np.ndarray
 
 
 def as_samples(X: ArrayLike, missing: float, *, fitting: bool) -> np.ndarray:
@@ -105,6 +116,21 @@ def as_sample_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.nda
 	return weights
 
 
+def as_feature_weights(feature_weights: ArrayLike | None, n_features: int) -> np.ndarray | None:
+	"""Weights by which the features are drawn, one per feature."""
+	if feature_weights is None:
+		return None
+
+	weights = np.asarray(feature_weights, dtype=np.float64)
+	if weights.shape != (n_features,):
+		raise ValueError(f"feature_weights must have {n_features} values, got {weights.shape}")
+
+	if not np.isfinite(weights).all() or (weights < 0).any():
+		raise ValueError("Feature weight must be finite and non-negative")
+
+	return weights
+
+
 @dataclass(frozen=True)
 class QueryGroups:
 	"""Groups of the samples to rank with a weight for each, and whether those were given."""
@@ -129,7 +155,8 @@ def as_query_groups(
 	if group is not None and qid is not None:
 		raise ValueError("Only one of `group` and `qid` can be given")
 	if group is not None:
-		codes = _codes_of_sizes(group)
+		sizes = as_whole_numbers("group", group, low=1).astype(np.int64)
+		codes = np.repeat(np.arange(len(sizes)), sizes)
 	elif qid is not None:
 		codes = _codes_of_queries(qid)
 	else:
@@ -229,29 +256,9 @@ def squeezed(values: np.ndarray) -> np.ndarray:
 	return values[:, 0] if values.shape[1] == 1 else values
 
 
-def _codes_of_sizes(group: ArrayLike) -> np.ndarray:
-	sizes = _as_whole_numbers("group", group).astype(np.int64)
-	if (sizes <= 0).any():
-		raise ValueError("Invalid group structure. Every group must have at least one row.")
-
-	return np.repeat(np.arange(len(sizes)), sizes)
-
-
 def _codes_of_queries(qid: ArrayLike) -> np.ndarray:
-	queries = _as_whole_numbers("qid", qid)
+	queries = as_whole_numbers("qid", qid)
 	if (queries[1:] < queries[:-1]).any():
 		raise ValueError("`qid` must be sorted in non-decreasing order along with data.")
 
 	return np.cumsum(np.diff(queries, prepend=queries[:1]) != 0)
-
-
-def _as_whole_numbers(name: str, values: ArrayLike) -> np.ndarray:
-	numbers = np.asarray(values)
-	if numbers.ndim == 2 and numbers.shape[1] == 1:
-		numbers = numbers[:, 0]
-	if numbers.ndim != 1 or numbers.dtype.kind not in "biuf":
-		raise ValueError(f"{name} must be a 1D array of integers, got {values!r}")
-	if numbers.dtype.kind == "f" and not (np.isfinite(numbers) & (numbers % 1 == 0)).all():
-		raise ValueError(f"{name} must hold integers only")
-
-	return numbers

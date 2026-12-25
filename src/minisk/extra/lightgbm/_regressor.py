@@ -1,9 +1,8 @@
 """LightGBM regressor."""
 
 from collections.abc import Sequence
-from typing import Any, Self
+from typing import Self
 
-import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.estimator import Regressor
@@ -13,7 +12,6 @@ from minisk.extra.lightgbm._data import (
 	as_samples,
 	as_targets,
 	as_weights,
-	squeezed,
 )
 from minisk.extra.lightgbm._evaluation import (
 	EvalArrays,
@@ -73,28 +71,3 @@ class LGBMRegressor(LGBMBase, Regressor):
 		)
 
 		return self
-
-	def predict(
-		self,
-		X: ArrayLike,
-		raw_score: bool = False,
-		start_iteration: int = 0,
-		num_iteration: int | None = None,
-		pred_leaf: bool = False,
-		pred_contrib: bool = False,
-		validate_features: bool = False,
-		**kwargs: Any,
-	) -> np.ndarray:
-		"""Predicted targets, or raw scores, leaves or contributions as the flags ask."""
-		found, kind = self._predicted(
-			X,
-			start_iteration,
-			num_iteration,
-			pred_leaf=pred_leaf,
-			pred_contrib=pred_contrib,
-			kwargs=kwargs,
-		)
-		if kind != "raw":
-			return found
-
-		return squeezed(found if raw_score else self._objective.transform(found))

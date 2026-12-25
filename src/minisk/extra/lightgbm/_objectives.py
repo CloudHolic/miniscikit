@@ -12,6 +12,7 @@ from minisk._losses.fair import Fair
 from minisk._losses.gamma import Gamma
 from minisk._losses.huber import Huber
 from minisk._losses.tweedie import Tweedie
+from minisk.extra.lightgbm._data import as_single
 from minisk.extra.lightgbm._parameters import LGBMParams
 from minisk.extra.lightgbm._renewal import percentile
 
@@ -65,7 +66,7 @@ class LGBMObjective:
 			return labels
 
 		# LightGBM stores the rooted labels in single precision, like the labels themselves.
-		return _single(np.sign(labels) * np.sqrt(np.abs(labels)))
+		return as_single(np.sign(labels) * np.sqrt(np.abs(labels)))
 
 	def check(self, labels: np.ndarray, weights: np.ndarray | None) -> None:
 		"""Raise an error if a label is outside the range of the objective."""
@@ -101,7 +102,7 @@ class LGBMObjective:
 class _SquaredError(LGBMObjective):
 	def _derivatives(self, labels: np.ndarray, raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 		# LightGBM rounds the residuals to single precision before it weights them.
-		return _single(raw - labels), np.ones(len(raw))
+		return as_single(raw - labels), np.ones(len(raw))
 
 
 class _AbsoluteError(LGBMObjective):
@@ -176,9 +177,9 @@ class _AbsolutePercentageError(LGBMObjective):
 
 	def leaf_weights(self, labels: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
 		# LightGBM keeps these weights, and the share of each label in them, in single precision.
-		scales = _single(1 / np.maximum(1, np.abs(labels)))
+		scales = as_single(1 / np.maximum(1, np.abs(labels)))
 
-		return scales if weights is None else _single(scales * weights)
+		return scales if weights is None else as_single(scales * weights)
 
 
 class _LogLink(LGBMObjective):
@@ -294,7 +295,7 @@ class _CrossEntropy(LGBMObjective):
 		probabilities = sigmoid(raw)
 		# LightGBM forms the gradient from both classes, with the label's complement in single
 		# precision.
-		gradients = probabilities * _single(1 - labels) - (1 - probabilities) * labels
+		gradients = probabilities * as_single(1 - labels) - (1 - probabilities) * labels
 
 		return gradients, probabilities * (1 - probabilities)
 
@@ -399,13 +400,14 @@ class CustomObjective(LGBMObjective):
 			)
 
 		self.given_weights: np.ndarray | None = None
+		self.group_sizes: np.ndarray | None = None
 
 	def gradients(
 		self, labels: np.ndarray, raw: np.ndarray, weights: np.ndarray | None
 	) -> tuple[np.ndarray, np.ndarray]:
 		"""Gradients and Hessians that the function gives, which apply no weights of their own."""
 		scores = raw[:, 0] if self.n_outputs == 1 else raw
-		arguments = [labels.astype(np.float32), scores, self.given_weights, None]
+		arguments = [labels.astype(np.float32), scores, self.given_weights, self.group_sizes]
 		gradients, hessians = self.function(*arguments[: self.n_arguments])
 		gradients, hessians = np.asarray(gradients, np.float64), np.asarray(hessians, np.float64)
 
@@ -536,11 +538,7 @@ def _check_classes(labels: np.ndarray, n_classes: int) -> None:
 
 def _percentile_start(labels: np.ndarray, alpha: float, weights: np.ndarray | None) -> np.ndarray:
 	# LightGBM keeps the starting percentile, unlike those of the leaves, in single precision.
-	return _single(np.array([percentile(labels, alpha, weights)]))
-
-
-def _single(values: np.ndarray) -> np.ndarray:
-	return values.astype(np.float32).astype(np.float64)
+	return as_single(np.array([percentile(labels, alpha, weights)]))
 
 
 def _as_columns(values: np.ndarray, shape: tuple[int, int]) -> np.ndarray:

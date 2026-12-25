@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from minisk._ranking.groups import Groups
 from minisk.extra.lightgbm._parameters import LGBMParams
 
 
@@ -9,10 +10,15 @@ class RowSampler:
 	"""Rows of each round, with the factor that scales the gradients of each one."""
 
 	def __init__(
-		self, params: LGBMParams, positive: np.ndarray | None, rng: np.random.Generator
+		self,
+		params: LGBMParams,
+		positive: np.ndarray | None,
+		groups: Groups | None,
+		rng: np.random.Generator,
 	) -> None:
 		self.params = params
 		self.positive = positive
+		self.groups = groups
 		self.rng = rng
 		self.bag: np.ndarray | None = None
 
@@ -32,9 +38,17 @@ class RowSampler:
 		if params.bagging_freq <= 0:
 			return np.arange(n_samples), None
 		if self.bag is None or iteration % params.bagging_freq == 0:
-			self.bag = np.flatnonzero(self.rng.random(n_samples) < self._chances(n_samples))
+			self.bag = np.flatnonzero(self._drawn(n_samples))
 
 		return self.bag, None
+
+	def _drawn(self, n_samples: int) -> np.ndarray:
+		"""Whether each row is in the bag, on its own or together with its group."""
+		if self.params.bagging_by_query and self.groups is not None:
+			drawn = self.rng.random(len(self.groups)) < self.params.bagging_fraction
+			return drawn[self.groups.codes]
+
+		return self.rng.random(n_samples) < self._chances(n_samples)
 
 	def _chances(self, n_samples: int) -> np.ndarray | float:
 		params = self.params
