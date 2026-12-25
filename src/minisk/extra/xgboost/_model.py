@@ -26,6 +26,7 @@ from minisk.extra.xgboost._constraints import (
 from minisk.extra.xgboost._cuts import Bins
 from minisk.extra.xgboost._data import (
 	Categories,
+	QueryGroups,
 	as_margins,
 	as_sample_weights,
 	as_samples,
@@ -38,6 +39,7 @@ from minisk.extra.xgboost._evaluation import (
 	EvalMetric,
 	Evaluation,
 	EvaluationSet,
+	GivenSet,
 	evaluation_metrics,
 )
 from minisk.extra.xgboost._features import FeatureSampler
@@ -58,6 +60,7 @@ from minisk.extra.xgboost._parameters import (
 	warn_unused,
 )
 from minisk.extra.xgboost._pruning import prune_by_gain
+from minisk.extra.xgboost._ranking_objectives import ranking_objective_for
 from minisk.extra.xgboost._sampling import sample_rows
 from minisk.extra.xgboost._splits import XGBCategoryRules, XGBSplitRules
 
@@ -240,7 +243,8 @@ class XGBBase(Estimator):
 		n_classes: int,
 		sample_weight: ArrayLike | None = None,
 		base_margin: ArrayLike | None = None,
-		eval_sets: list[tuple[np.ndarray, np.ndarray, ArrayLike | None, ArrayLike | None]],
+		eval_sets: list[GivenSet],
+		query: QueryGroups | None = None,
 	) -> None:
 		params = resolve({name: getattr(self, name) for name in _parameter_names()}, self.kwargs)
 		samples = as_samples(X, params.missing, fitting=True)
@@ -259,9 +263,12 @@ class XGBBase(Estimator):
 		samples = categories.encode(samples)
 
 		weights = as_sample_weights(sample_weight, n_samples)
-		objective = self._objective_of(params, kind, n_classes)
+		rng = np.random.default_rng(params.seed)
+
+		objective = self._objective_of(params, kind, n_classes, query, rng)
 		objective.check(targets)
 		n_outputs = objective.n_outputs(targets)
+
 		if isinstance(objective, CustomObjective):
 			objective.use_weights(None if sample_weight is None else weights)
 
@@ -279,6 +286,8 @@ class XGBBase(Estimator):
 			disable_default=params.disable_default_eval_metric,
 			huber_slope=params.huber_slope or 1.0,
 			alphas=params.quantile_alpha,
+			exponential_gain=params.ndcg_exp_gain,
+			ranks=query is not None,
 		)
 		evaluation_sets = [
 			self._evaluation_set(params, categories, *found, n_outputs, ensemble.base)
@@ -294,7 +303,7 @@ class XGBBase(Estimator):
 			self._fit_empty(params, n_outputs)
 			return
 
-		self._boost(samples, targets, weights, margins, categorical)
+		self._boost(samples, targets, weights, margins, categorical, rng)
 
 	def _boost(
 		self,
@@ -303,12 +312,12 @@ class XGBBase(Estimator):
 		weights: np.ndarray,
 		margins: np.ndarray,
 		categorical: np.ndarray,
+		rng: np.random.Generator,
 	) -> None:
 		params, objective, ensemble = self._params, self._objective, self._ensemble
 		evaluation = self._evaluation
 		n_features = samples.shape[1]
 		n_outputs = margins.shape[1]
-		rng = np.random.default_rng(params.seed)
 
 		vector = params.multi_output_tree and n_outputs > 1
 		outputs: list[int | None] = [None] if vector else list(range(n_outputs))
@@ -481,7 +490,14 @@ class XGBBase(Estimator):
 			self._ensemble.append(leaf)
 			self._gains += [np.zeros(1) for _ in leaf]
 
-	def _objective_of(self, params: XGBParams, kind: str, n_classes: int) -> XGBObjective:
+	def _objective_of(
+		self,
+		params: XGBParams,
+		kind: str,
+		n_classes: int,
+		query: QueryGroups | None,
+		rng: np.random.Generator,
+	) -> XGBObjective:
 		name = self.objective
 		if isinstance(name, str):
 			unused = [
@@ -497,6 +513,9 @@ class XGBBase(Estimator):
 			]
 			if unused:
 				warn_unused(unused)
+
+		if query is not None:
+			return ranking_objective_for(name, params, query, rng)
 
 		return objective_for(
 			name,
@@ -562,6 +581,7 @@ class XGBBase(Estimator):
 		targets: np.ndarray,
 		sample_weight: ArrayLike | None,
 		base_margin: ArrayLike | None,
+		query: QueryGroups | None,
 		n_outputs: int,
 		base: np.ndarray,
 	) -> EvaluationSet:
@@ -576,7 +596,7 @@ class XGBBase(Estimator):
 		margins = as_margins(base_margin, len(samples), n_outputs)
 		margins = np.tile(base, (len(samples), 1)) if margins is None else margins
 
-		return EvaluationSet(samples, targets, weights, margins)
+		return EvaluationSet(samples, targets, weights, margins, query)
 
 	def _feature_weights(self, params: XGBParams, n_features: int) -> np.ndarray | None:
 		if params.feature_weights is None:

@@ -8,11 +8,14 @@ from minisk._trees.growth import NodeSummary, Split
 from minisk._trees.measures import Measure
 from minisk._trees.monotonic import Bounds
 
-MIN_GAP = 1e-7
-
 
 class SplitRules(Protocol):
 	"""Choices of a split search that differ between kinds of trees."""
+
+	@property
+	def min_gap(self) -> float:
+		"""Largest difference of neighboring values that no threshold separates."""
+		...
 
 	def threshold(self, low: float, high: float) -> float:
 		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""
@@ -29,6 +32,8 @@ class SplitRules(Protocol):
 
 class TreeSplitRules:
 	"""Rules of the decision trees, with missing values sent to the child with more samples."""
+
+	min_gap = 1e-7
 
 	def threshold(self, low: float, high: float) -> float:
 		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""
@@ -68,7 +73,7 @@ class CandidateSplits:
 		self.min_weight_leaf = min_weight_leaf
 		self.n_categories = n_categories
 		self.directions = directions
-		self.gap = X.dtype.type(MIN_GAP)
+		self.gap = X.dtype.type(rules.min_gap)
 
 	def root(self) -> Bounds:
 		"""Condition of the root."""

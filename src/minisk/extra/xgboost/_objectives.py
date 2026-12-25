@@ -19,6 +19,7 @@ from minisk._losses.squared_error import SquaredError
 from minisk._losses.squared_log_error import SquaredLogError
 from minisk._losses.tweedie import Tweedie
 from minisk.extra.xgboost._data import squeezed
+from minisk.extra.xgboost._parameters import RANKING_PARAMETERS
 
 type Objective = str | Callable[..., tuple[ArrayLike, ArrayLike]] | None
 
@@ -28,6 +29,7 @@ SMALLEST_HESSIAN = float(np.finfo(np.float32).tiny)
 SMALLEST_PROBABILITY = 1e-6
 QUANTILE_SMOOTHING = 0.04
 DEFAULT_MAX_DELTA_STEP = {"count:poisson": 0.7}
+RANKING = ("rank:ndcg", "rank:map", "rank:pairwise")
 
 
 class XGBObjective:
@@ -612,6 +614,7 @@ USES = {
 	"huber_slope": {"reg:pseudohubererror"},
 	"quantile_alpha": {"reg:quantileerror"},
 	"tweedie_variance_power": {"reg:tweedie"},
+	**{name: set(RANKING) for name in RANKING_PARAMETERS},
 }
 
 

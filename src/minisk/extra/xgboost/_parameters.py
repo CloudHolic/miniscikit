@@ -22,7 +22,22 @@ ALIASES = {
 }
 DROPOUT = ("rate_drop", "one_drop", "skip_drop", "sample_type", "normalize_type")
 OBJECTIVE_PARAMETERS = ("huber_slope", "quantile_alpha", "tweedie_variance_power")
-KNOWN = {*ALIASES.values(), *DROPOUT, *OBJECTIVE_PARAMETERS, "disable_default_eval_metric"}
+RANKING_PARAMETERS = (
+	"lambdarank_pair_method",
+	"lambdarank_num_pair_per_sample",
+	"lambdarank_normalization",
+	"lambdarank_score_normalization",
+	"lambdarank_unbiased",
+	"lambdarank_bias_norm",
+	"ndcg_exp_gain",
+)
+KNOWN = {
+	*ALIASES.values(),
+	*DROPOUT,
+	*OBJECTIVE_PARAMETERS,
+	*RANKING_PARAMETERS,
+	"disable_default_eval_metric",
+}
 MAX_SEED = 2**32
 
 
@@ -71,6 +86,13 @@ class XGBParams:
 	quantile_alpha: np.ndarray | None
 	tweedie_variance_power: float | None
 	disable_default_eval_metric: bool
+	lambdarank_pair_method: str
+	lambdarank_num_pair_per_sample: int
+	lambdarank_normalization: bool
+	lambdarank_score_normalization: bool
+	lambdarank_unbiased: bool
+	lambdarank_bias_norm: float
+	ndcg_exp_gain: bool
 
 	@property
 	def dropout(self) -> bool:
@@ -102,6 +124,10 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> XGBParams:
 	tree_method = _choice(
 		"tree_method", get("tree_method", "auto"), ("auto", "exact", "approx", "hist")
 	)
+	pair_method = _choice(
+		"lambdarank_pair_method", extra("lambdarank_pair_method", "topk"), ("mean", "topk")
+	)
+
 	params = XGBParams(
 		n_estimators=max(as_integer("n_estimators", get("n_estimators", 100)), 0),
 		max_depth=as_integer("max_depth", get("max_depth", 6), low=0),
@@ -173,6 +199,21 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> XGBParams:
 		disable_default_eval_metric=as_flag(
 			"disable_default_eval_metric", extra("disable_default_eval_metric", False)
 		),
+		lambdarank_pair_method=pair_method,
+		lambdarank_num_pair_per_sample=as_integer(
+			"lambdarank_num_pair_per_sample",
+			extra("lambdarank_num_pair_per_sample", 1 if pair_method == "mean" else 32),
+			low=1,
+		),
+		lambdarank_normalization=as_flag(
+			"lambdarank_normalization", extra("lambdarank_normalization", True)
+		),
+		lambdarank_score_normalization=as_flag(
+			"lambdarank_score_normalization", extra("lambdarank_score_normalization", True)
+		),
+		lambdarank_unbiased=as_flag("lambdarank_unbiased", extra("lambdarank_unbiased", False)),
+		lambdarank_bias_norm=_real("lambdarank_bias_norm", extra("lambdarank_bias_norm", 1.0)),
+		ndcg_exp_gain=as_flag("ndcg_exp_gain", extra("ndcg_exp_gain", True)),
 	)
 	_check_combinations(params)
 

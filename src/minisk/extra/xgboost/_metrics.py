@@ -141,15 +141,19 @@ def _aucpr(positive: np.ndarray, scores: np.ndarray, w: np.ndarray) -> float:
 	if true[-1] == 0:
 		return math.nan
 
-	area = 0.0
-	for a in range(len(true) - 1):
-		step = true[a + 1] - true[a]
-		if step <= 0:
-			continue
-		slope = (false[a + 1] - false[a]) / step
-		start, growth = true[a] + false[a], 1 + slope
-		area += step / growth
-		if start > 0:
-			area += (true[a] - start / growth) / growth * math.log((start + growth * step) / start)
+	return float(interpolated_areas(true[:-1], false[:-1], true[1:], false[1:]).sum() / true[-1])
 
-	return area / true[-1]
+
+def interpolated_areas(
+	true: np.ndarray, false: np.ndarray, next_true: np.ndarray, next_false: np.ndarray
+) -> np.ndarray:
+	"""Area under the precision between each point and the next, in units of positive weight."""
+	areas = np.zeros(len(true))
+	rising = next_true > true
+	true, false = true[rising], false[rising]
+	steps = next_true[rising] - true
+	starts, growths = true + false, 1 + (next_false[rising] - false) / steps
+	logs = np.log1p(np.divide(growths * steps, starts, out=np.zeros(len(true)), where=starts > 0))
+	areas[rising] = steps / growths + (true - starts / growths) / growths * logs
+
+	return areas

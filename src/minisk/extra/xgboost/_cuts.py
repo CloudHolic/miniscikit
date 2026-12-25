@@ -31,7 +31,7 @@ class Bins:
 
 def _cuts(values: np.ndarray, weights: np.ndarray, max_bin: int) -> np.ndarray:
 	"""Cuts between the bins of ``values``, ending with one above all of them."""
-	present = ~np.isnan(values)
+	present = ~np.isnan(values) & (weights > 0)
 	distinct, codes = np.unique(values[present], return_inverse=True)
 	largest = distinct[-1] if len(distinct) else np.float32(0)
 	above = largest + (np.abs(largest) + SENTINEL_GAP)

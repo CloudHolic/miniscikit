@@ -12,6 +12,8 @@ from minisk.extra.lightgbm._bins import NAN, NONE, Bins
 class LGBMSplitRules:
 	"""Split rules of the bins, with the missing values tried on the left first."""
 
+	min_gap = 0.0
+
 	def __init__(self, bins: Bins, rng: np.random.Generator | None, *, quantized: bool) -> None:
 		self.n_total_bins = bins.n_total_bins
 		self.has_nan = np.array([kind == NAN for kind in bins.kinds])

@@ -11,6 +11,8 @@ ALL_LEFT_GAP = np.float32(1e-6)
 class XGBSplitRules:
 	"""Split rules of the exact method on sorted values, or of the histogram methods."""
 
+	min_gap = 0.0
+
 	def __init__(self, has_missing: np.ndarray, *, exact: bool) -> None:
 		self.has_missing = has_missing
 		self.exact = exact
