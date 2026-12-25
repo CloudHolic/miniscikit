@@ -12,6 +12,7 @@ from minisk._losses.lq import Lq
 from minisk._losses.poisson import Poisson
 from minisk._losses.squared_error import SquaredError
 from minisk._losses.tweedie import Tweedie
+from minisk.extra.catboost._data import TargetRows
 from minisk.extra.catboost._descriptions import Description
 from minisk.extra.catboost._losses import (
 	AbsolutePercentage,
@@ -72,32 +73,25 @@ class Objective:
 		# Whether training starts from the average even if it is not asked to.
 		self.always_starts = always_starts
 
-	def gradients(self, y: np.ndarray, raw: np.ndarray, weights: np.ndarray) -> np.ndarray:
+	def gradients(self, targets: TargetRows, raw: np.ndarray) -> np.ndarray:
 		"""Weighted slope toward a lower loss of each sample and output."""
-		return self.derivatives(y, raw, weights)[0]
+		return self.derivatives(targets, raw)[0]
 
-	def derivatives(
-		self, y: np.ndarray, raw: np.ndarray, weights: np.ndarray
-	) -> tuple[np.ndarray, np.ndarray]:
+	def derivatives(self, targets: TargetRows, raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 		"""The gradients with the weighted second derivatives by each output, or by each pair."""
 		raise NotImplementedError
 
-	def total(self, y: np.ndarray, raw: np.ndarray, weights: np.ndarray) -> float:
+	def total(self, targets: TargetRows, raw: np.ndarray) -> float:
 		"""Weighted sum of the losses."""
 		raise NotImplementedError
 
 	def exact_leaves(
-		self,
-		y: np.ndarray,
-		raw: np.ndarray,
-		weights: np.ndarray,
-		leaves: np.ndarray,
-		n_leaves: int,
+		self, targets: TargetRows, raw: np.ndarray, leaves: np.ndarray, n_leaves: int
 	) -> np.ndarray:
 		"""Values of the leaves that minimize the loss when added to ``raw``."""
 		raise NotImplementedError
 
-	def start(self, y: np.ndarray, weights: np.ndarray) -> np.ndarray:
+	def start(self, targets: TargetRows) -> np.ndarray:
 		"""Best raw scores for all the samples alike."""
 		raise NotImplementedError
 
@@ -117,45 +111,38 @@ class LossObjective(Objective):
 		self.loss = loss
 		self._start = start
 
-	def gradients(self, y: np.ndarray, raw: np.ndarray, weights: np.ndarray) -> np.ndarray:
+	def gradients(self, targets: TargetRows, raw: np.ndarray) -> np.ndarray:
 		"""Weighted slope toward a lower loss of each sample and output."""
-		return -self.loss.gradient(y, raw) * weights[:, np.newaxis]
+		return -self.loss.gradient(targets.y, raw) * targets.weights[:, np.newaxis]
 
-	def derivatives(
-		self, y: np.ndarray, raw: np.ndarray, weights: np.ndarray
-	) -> tuple[np.ndarray, np.ndarray]:
+	def derivatives(self, targets: TargetRows, raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 		"""The gradients with the weighted second derivatives by each output, or by each pair."""
-		curvatures = self.loss.hessian(y, raw)
-		factors = weights.reshape(-1, *[1] * (curvatures.ndim - 1))
+		curvatures = self.loss.hessian(targets.y, raw)
+		factors = targets.weights.reshape(-1, *[1] * (curvatures.ndim - 1))
 
-		return self.gradients(y, raw, weights), curvatures * factors
+		return self.gradients(targets, raw), curvatures * factors
 
-	def total(self, y: np.ndarray, raw: np.ndarray, weights: np.ndarray) -> float:
+	def total(self, targets: TargetRows, raw: np.ndarray) -> float:
 		"""Weighted sum of the losses."""
-		return float(self.loss.loss(y, raw) @ weights)
+		return float(self.loss.loss(targets.y, raw) @ targets.weights)
 
 	def exact_leaves(
-		self,
-		y: np.ndarray,
-		raw: np.ndarray,
-		weights: np.ndarray,
-		leaves: np.ndarray,
-		n_leaves: int,
+		self, targets: TargetRows, raw: np.ndarray, leaves: np.ndarray, n_leaves: int
 	) -> np.ndarray:
 		"""Values of the leaves that minimize the loss when added to ``raw``."""
 		if not isinstance(self.loss, ExactLeaves):
 			raise TypeError(f"{type(self.loss).__name__} has no exact leaf values")
 
-		return self.loss.leaf_values(y, raw, weights, leaves, n_leaves)
+		return self.loss.leaf_values(targets.y, raw, targets.weights, leaves, n_leaves)
 
-	def start(self, y: np.ndarray, weights: np.ndarray) -> np.ndarray:
+	def start(self, targets: TargetRows) -> np.ndarray:
 		"""Best raw scores for all the samples alike."""
 		if self._start is not None:
-			return self._start(y, weights)
+			return self._start(targets.y, targets.weights)
 
-		nowhere = np.zeros((len(y), self.n_outputs))
+		nowhere = np.zeros((len(targets), self.n_outputs))
 
-		return self.exact_leaves(y, nowhere, weights, np.zeros(len(y), dtype=np.intp), 1)[0]
+		return self.exact_leaves(targets, nowhere, np.zeros(len(targets), dtype=np.intp), 1)[0]
 
 
 def objective_for(loss: Description, n_targets: int, n_classes: int) -> LossObjective:

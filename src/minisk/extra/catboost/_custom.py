@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 
+from minisk.extra.catboost._data import TargetRows
 from minisk.extra.catboost._objectives import Objective
 
 
@@ -56,10 +57,9 @@ class CustomObjective(Objective):
 		if not hasattr(loss, method):
 			raise ValueError(f"loss_function for {n_outputs} outputs must have {method}: {loss!r}")
 
-	def derivatives(
-		self, y: np.ndarray, raw: np.ndarray, weights: np.ndarray
-	) -> tuple[np.ndarray, np.ndarray]:
+	def derivatives(self, targets: TargetRows, raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 		"""The gradients with the weighted second derivatives by each output, or by each pair."""
+		y, weights = targets.y, targets.weights
 		if not self.by_sample:
 			given = weights if self.weighted else None
 			pairs = np.array(self.loss.calc_ders_range(raw[:, 0], y[:, 0], given), dtype=np.float64)
@@ -70,11 +70,11 @@ class CustomObjective(Objective):
 				)
 			return pairs[:, :1], -pairs[:, 1:]
 
-		targets = list(y) if self.several_targets else y[:, 0].tolist()
+		labels = list(y) if self.several_targets else y[:, 0].tolist()
 		first = np.empty(raw.shape)
 		second = np.empty((*raw.shape, raw.shape[1]))
 		for row, (scores, target, weight) in enumerate(
-			zip(raw, targets, weights.tolist(), strict=True)
+			zip(raw, labels, weights.tolist(), strict=True)
 		):
 			slopes, bends = self.loss.calc_ders_multi(scores, target, weight)
 			slopes, bends = np.asarray(slopes), np.asarray(bends)

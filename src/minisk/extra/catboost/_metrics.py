@@ -12,6 +12,7 @@ from minisk._core.scores import r2
 from minisk._losses.fair import Fair
 from minisk._losses.logistic import Logistic
 from minisk.extra.catboost._custom import CustomMetric
+from minisk.extra.catboost._data import TargetRows
 from minisk.extra.catboost._descriptions import Description, as_number, parse
 from minisk.extra.catboost._loss_traits import LOSSES, MULTICLASS, MULTILABEL
 from minisk.extra.catboost._metric_functions import (
@@ -120,9 +121,11 @@ class Metric:
 	# Value that is the best if it is neither the greatest nor the least.
 	aim: float | None = None
 
-	def value(self, y: np.ndarray, raw: np.ndarray, weights: np.ndarray) -> float:
+	def value(self, targets: TargetRows, raw: np.ndarray) -> float:
 		"""Metric of the raw scores."""
-		return self.function(y, raw, weights if self.weighted else np.ones(len(y)))
+		weights = targets.weights if self.weighted else np.ones(len(targets))
+
+		return self.function(targets.y, raw, weights)
 
 	def of_each(self, y: np.ndarray, raw: np.ndarray) -> np.ndarray:
 		"""Metric of each sample alone, in one column."""

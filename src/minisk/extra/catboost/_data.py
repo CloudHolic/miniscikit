@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._ranking.groups import Groups
+
 MISSING_TEXTS = frozenset(
 	(
 		*("", "-", "nan", "NaN", "NAN", "-nan", "-NaN", "NULL", "null", "Null", "none", "None"),
@@ -44,21 +46,36 @@ class Samples:
 
 
 @dataclass(frozen=True)
+class TargetRows:
+	"""Targets of some rows, with all that a loss or a metric reads next to them."""
+
+	y: np.ndarray
+	weights: np.ndarray
+	groups: Groups | None
+
+	def __len__(self) -> int:
+		return len(self.y)
+
+	def rows(self, chosen: np.ndarray | slice) -> TargetRows:
+		"""Targets at the ``chosen`` positions with all that belongs to them."""
+		groups = None if self.groups is None else self.groups.rows(chosen)
+
+		return TargetRows(self.y[chosen], self.weights[chosen], groups)
+
+
+@dataclass(frozen=True)
 class TrainingData:
-	"""Samples with their targets, weights and, if any, the scores that training starts from."""
+	"""Samples with their targets and, if any, the scores that training starts from."""
 
 	samples: Samples
-	targets: np.ndarray
-	weights: np.ndarray
+	targets: TargetRows
 	baseline: np.ndarray | None
 
 	def rows(self, chosen: np.ndarray) -> TrainingData:
 		"""Samples at the ``chosen`` positions with all that belongs to them."""
 		baseline = None if self.baseline is None else self.baseline[chosen]
 
-		return TrainingData(
-			self.samples.rows(chosen), self.targets[chosen], self.weights[chosen], baseline
-		)
+		return TrainingData(self.samples.rows(chosen), self.targets.rows(chosen), baseline)
 
 	def start(self, base: np.ndarray) -> np.ndarray:
 		"""Raw scores before the first tree of a model that starts from ``base``."""
@@ -178,12 +195,12 @@ def as_target_array(y: ArrayLike, n_samples: int) -> np.ndarray:
 	return values
 
 
-def as_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray | None:
+def as_weights(given: ArrayLike | None, n_samples: int, name: str = "weight") -> np.ndarray | None:
 	"""Weights rounded to single precision, or None if there are none."""
-	if sample_weight is None:
+	if given is None:
 		return None
 
-	values = np.asarray(sample_weight)
+	values = np.asarray(given)
 	if values.ndim != 1 or values.dtype.kind not in "biuf":
 		raise ValueError(
 			"Weights must be 1 dimensional data with elements of an integer or a floating-point "
@@ -191,7 +208,7 @@ def as_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray | 
 		)
 	if len(values) != n_samples:
 		raise ValueError(
-			f"Length of weight={len(values)} and length of data={n_samples} are different."
+			f"Length of {name}={len(values)} and length of data={n_samples} are different."
 		)
 
 	weights = _single(values).astype(np.float64)
@@ -229,6 +246,7 @@ def training_data(
 	weights: np.ndarray | None,
 	multipliers: np.ndarray | None,
 	baseline: np.ndarray | None,
+	groups: Groups | None = None,
 ) -> TrainingData:
 	"""Samples with their targets, and weights that include those of their classes."""
 	if weights is None:
@@ -236,7 +254,7 @@ def training_data(
 	if multipliers is not None:
 		weights = weights * multipliers[targets[:, 0].astype(np.intp)]
 
-	return TrainingData(samples, targets, weights, baseline)
+	return TrainingData(samples, TargetRows(targets, weights, groups), baseline)
 
 
 def _single(values: np.ndarray) -> np.ndarray:

@@ -59,6 +59,7 @@ class DataKind:
 	categorical: np.ndarray
 	has_baseline: bool
 	has_eval: bool
+	has_groups: bool
 	# Whether the labels of the first evaluation set differ from each other.
 	eval_varies: bool
 
@@ -89,6 +90,7 @@ class CatBoostParams:
 	subsample: float
 	bagging_temperature: float
 	mvs_reg: float | None
+	sampling_unit: str
 	sampling_frequency: str
 	leaf_estimation_method: str
 	leaf_estimation_iterations: int
@@ -314,6 +316,7 @@ class _Resolver(_Values):
 			subsample=subsample,
 			bagging_temperature=self.real("bagging_temperature", 1.0, low=0),
 			mvs_reg=self.real("mvs_reg", 0.0, low=0) if "mvs_reg" in self.given else None,
+			sampling_unit=self.sampling_unit(),
 			sampling_frequency=self.choice(
 				"sampling_frequency", "PerTree", ("PerTree", "PerTreeLevel")
 			),
@@ -411,10 +414,19 @@ class _Resolver(_Values):
 
 		return rules
 
+	def sampling_unit(self) -> str:
+		return self.choice("sampling_unit", "Object", ("Object", "Group"))
+
 	def bootstrap(self) -> tuple[str, float]:
 		"""Bootstrap type and the fraction of the rows it draws."""
-		default = "Bayesian" if self.traits.samples_by_bayesian else "MVS"
+		by_group = self.sampling_unit() == "Group"
+		default = "Bayesian" if by_group or self.traits.samples_by_bayesian else "MVS"
 		kind = self.choice("bootstrap_type", default, ("Bayesian", "Bernoulli", "MVS", "No"))
+
+		if by_group and kind == "MVS":
+			raise ValueError("MVS bootstrap supports per object sampling only.")
+		if by_group and kind != "No" and not self.kind.has_groups:
+			raise ValueError("sampling_unit='Group' needs group_id")
 		if kind == "No" and ("subsample" in self.given or "bagging_temperature" in self.given):
 			raise ValueError("you shouldn't provide bootstrap options if bootstrap is disabled")
 		if kind == "Bayesian" and "subsample" in self.given:

@@ -137,6 +137,15 @@ def class_multipliers(
 			return _balancing(given[names[0]], len(classes), codes, weights)
 
 
+def check_single_target(targets: np.ndarray) -> None:
+	"""Raise an error if the ``targets`` have several columns."""
+	if targets.shape[1] != 1:
+		raise ValueError(
+			"Currently only multi-regression, multilabel and survival objectives work with "
+			"multidimensional target"
+		)
+
+
 def _given_multipliers(value: object, classes: np.ndarray) -> np.ndarray:
 	if isinstance(value, Mapping):
 		numbers = dict(zip(_keys_of(list(value), classes), value.values(), strict=True))
@@ -246,11 +255,7 @@ def _as_names(parameter: str, names: list[object]) -> np.ndarray:
 
 def _label_vector(y: ArrayLike, n_samples: int) -> np.ndarray:
 	values = as_target_array(y, n_samples)
-	if values.shape[1] != 1:
-		raise ValueError(
-			"Currently only multi-regression, multilabel and survival objectives work with "
-			"multidimensional target"
-		)
+	check_single_target(values)
 
 	return _same_type("Labels", values[:, 0].tolist())
 

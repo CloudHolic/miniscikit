@@ -24,7 +24,7 @@ FOR_CATEGORIES = (
 	*("ctr_target_border_count", "fold_permutation_block", "has_time"),
 )
 # Parameters that say how to train but nothing of the model, which are never listed.
-UNLISTED = ("allow_const_label", "metric_period")
+UNLISTED = ("allow_const_label", "metric_period", "sampling_unit")
 # Number that stands for no limit.
 NO_LIMIT = 2**64 - 1
 

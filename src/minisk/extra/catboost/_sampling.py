@@ -3,13 +3,18 @@
 import numpy as np
 
 from minisk._boosting.gradient_sampling import capped_chances
+from minisk._ranking.groups import Groups
 from minisk.extra.catboost._parameters import CatBoostParams
 
 
 class RowSampler:
 	"""Draws of the multipliers of the weights, 0 for the rows that are left out."""
 
-	def __init__(self, params: CatBoostParams, rng: np.random.Generator) -> None:
+	def __init__(
+		self, params: CatBoostParams, groups: Groups | None, rng: np.random.Generator
+	) -> None:
+		# Groups whose rows are drawn together, if any.
+		self.groups = groups if params.sampling_unit == "Group" else None
 		self.kind = params.bootstrap_type
 		self.fraction = params.subsample
 		self.temperature = params.bagging_temperature
@@ -20,17 +25,14 @@ class RowSampler:
 	def draw(self, gradients: np.ndarray) -> np.ndarray:
 		"""Multiplier of each row, given its weighted ``gradients``."""
 		n_rows = len(gradients)
-		if self.kind == "Bayesian" and self.temperature:
-			return self.rng.exponential(size=n_rows) ** self.temperature
-		if self.kind in ("Bayesian", "No") or self.fraction == 1:
-			return np.ones(n_rows)
-		if self.kind == "Bernoulli":
-			return (self.rng.random(n_rows) < self.fraction).astype(np.float64)
+		if self.kind == "MVS" and self.fraction < 1:
+			chances = self._chances(np.sqrt((gradients**2).sum(axis=1)))
+			drawn = self.rng.random(n_rows) < chances
+			return np.divide(1, chances, out=np.zeros(n_rows), where=drawn)
+		if self.groups is None:
+			return self._multipliers(n_rows)
 
-		chances = self._chances(np.sqrt((gradients**2).sum(axis=1)))
-		drawn = self.rng.random(n_rows) < chances
-
-		return np.divide(1, chances, out=np.zeros(n_rows), where=drawn)
+		return self._multipliers(len(self.groups))[self.groups.codes]
 
 	def remember(self, values: np.ndarray) -> None:
 		"""Take note of the leaf ``values`` of the last tree, which stand for the gradients."""
@@ -48,3 +50,12 @@ class RowSampler:
 			scores = np.ones(len(scores))
 
 		return capped_chances(scores, self.fraction * len(scores))
+
+	def _multipliers(self, n_units: int) -> np.ndarray:
+		"""Multipliers that do not depend on the gradients."""
+		if self.kind == "Bayesian" and self.temperature:
+			return self.rng.exponential(size=n_units) ** self.temperature
+		if self.kind == "Bernoulli" and self.fraction < 1:
+			return (self.rng.random(n_units) < self.fraction).astype(np.float64)
+
+		return np.ones(n_units)

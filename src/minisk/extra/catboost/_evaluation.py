@@ -6,7 +6,14 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk.extra.catboost._data import TrainingData, as_samples, as_table, training_data
+from minisk.extra.catboost._data import (
+	TargetRows,
+	TrainingData,
+	as_samples,
+	as_table,
+	training_data,
+)
+from minisk.extra.catboost._group_data import as_groups
 from minisk.extra.catboost._labels import Labels
 from minisk.extra.catboost._metrics import Metrics
 from minisk.extra.catboost._parameters import CatBoostParams
@@ -23,8 +30,7 @@ class ScoredSet:
 	"""Targets of a set of samples with the raw scores that training updates in place."""
 
 	name: str
-	targets: np.ndarray
-	weights: np.ndarray
+	targets: TargetRows
 	raw: np.ndarray
 
 
@@ -67,7 +73,7 @@ class Evaluation:
 				decides = metric is self.metrics.decisive and scored in self.others[-1:]
 				if not (is_due or (decides and detects)):
 					continue
-				value = metric.value(scored.targets, scored.raw, scored.weights)
+				value = metric.value(scored.targets, scored.raw)
 				self.values[scored.name].setdefault(metric.name, []).append(value)
 				if decides:
 					self.progress.add(index, metric.merit(value))
@@ -111,26 +117,31 @@ def evaluation_pairs(eval_set: EvalSets | None) -> list[tuple[ArrayLike, ArrayLi
 
 def evaluation_sets(
 	pairs: list[tuple[ArrayLike, ArrayLike]],
+	group_ids: list[ArrayLike | None],
 	labels: Labels,
 	categorical: tuple[int, ...],
 	n_features: int,
 ) -> dict[str, TrainingData]:
 	"""Evaluation sets by the names under which their metrics are recorded."""
 	found = {}
-	for number, (X, y) in enumerate(pairs):
+
+	for number, ((X, y), group_id) in enumerate(zip(pairs, group_ids, strict=True)):
 		name = "validation" if len(pairs) == 1 else f"validation_{number}"
 		samples = as_samples(as_table(X, one_row=False), categorical)
 		if samples.n_features != n_features:
 			raise ValueError(
 				f"Training data have {n_features} features, but {name} has {samples.n_features}"
 			)
+
 		targets = labels.convert(y, len(samples))
 		if targets.shape[1] != labels.targets.shape[1]:
 			raise ValueError(
 				f"Training data have {labels.targets.shape[1]} targets, but {name} has "
 				f"{targets.shape[1]}"
 			)
-		found[name] = training_data(samples, targets, None, labels.multipliers, None)
+
+		groups = as_groups("eval_group_id", group_id, len(samples))
+		found[name] = training_data(samples, targets, None, labels.multipliers, None, groups)
 
 	return found
 

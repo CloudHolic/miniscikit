@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from minisk.extra.catboost._data import TargetRows
 from minisk.extra.catboost._monotone import Isotonic
 from minisk.extra.catboost._objectives import Objective
 
@@ -32,8 +33,7 @@ class LeafRule:
 class LeafSamples:
 	"""Samples whose leaves are to be given values, with their current raw scores."""
 
-	y: np.ndarray
-	weights: np.ndarray
+	targets: TargetRows
 	raw: np.ndarray
 	leaves: np.ndarray
 	n_leaves: int
@@ -64,14 +64,14 @@ def estimate(
 	objective: Objective, samples: LeafSamples, rule: LeafRule, rng: np.random.Generator
 ) -> np.ndarray:
 	"""Value of each leaf and output, before the learning rate."""
-	y, weights, leaves = samples.y, samples.weights, samples.leaves
+	targets, leaves = samples.targets, samples.leaves
 
 	def step(values: np.ndarray) -> np.ndarray:
 		raw = samples.raw + values[leaves]
 		if rule.method == "Exact":
-			return objective.exact_leaves(y, raw, weights, leaves, samples.n_leaves)
+			return objective.exact_leaves(targets, raw, leaves, samples.n_leaves)
 
-		slopes = leaf_slopes(row_slopes(objective, y, raw, weights, rule), samples, rule, rng)
+		slopes = leaf_slopes(row_slopes(objective, targets, raw, rule), samples, rule, rng)
 		change, scales = solved(slopes, samples.l2, rule)
 		if rule.isotonic.is_trivial or rule.fits_steps:
 			return rule.isotonic.fit(change, scales)
@@ -79,7 +79,7 @@ def estimate(
 		return rule.isotonic.fit(values + change, scales) - values
 
 	def total(values: np.ndarray) -> float:
-		return objective.total(y, samples.raw + values[leaves], weights)
+		return objective.total(targets, samples.raw + values[leaves])
 
 	return descended(np.zeros((samples.n_leaves, samples.raw.shape[1])), step, total, rule)
 
@@ -113,15 +113,15 @@ def descended(
 
 
 def row_slopes(
-	objective: Objective, y: np.ndarray, raw: np.ndarray, weights: np.ndarray, rule: LeafRule
+	objective: Objective, targets: TargetRows, raw: np.ndarray, rule: LeafRule
 ) -> Slopes:
 	"""Slopes of each row, whose weights stand for the curvatures in the gradient method."""
 	if rule.method == "Newton":
-		return Slopes(*objective.derivatives(y, raw, weights))
+		return Slopes(*objective.derivatives(targets, raw))
 
-	gradients = objective.gradients(y, raw, weights)
+	gradients = objective.gradients(targets, raw)
 
-	return Slopes(gradients, np.broadcast_to(weights[:, np.newaxis], gradients.shape))
+	return Slopes(gradients, np.broadcast_to(targets.weights[:, np.newaxis], gradients.shape))
 
 
 def leaf_slopes(

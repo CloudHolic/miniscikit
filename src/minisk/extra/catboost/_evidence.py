@@ -83,7 +83,12 @@ class TreeEvidence:
 
 	def _evidences(self, multipliers: np.ndarray) -> list[RowEvidence]:
 		evidences = []
+
 		for segment, gradients in zip(self.fold.segments, self.gradients, strict=True):
+			# A single group of all the rows leaves none to judge the questions.
+			if segment.judged_from == len(segment.rows):
+				continue
+
 			weights = self.weights[segment.rows]
 			statistics = np.column_stack([gradients, weights])
 			factors = multipliers[segment.rows]

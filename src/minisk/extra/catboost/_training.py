@@ -87,7 +87,7 @@ class _Training:
 		loss = params.loss_function
 		loss_name = loss.name if isinstance(loss, Description) else None
 		others = [other.samples for other in self.eval_sets]
-		self.ctrs = TrainingCtrs(samples, TargetClasses(data.targets, loss_name), params, others)
+		self.ctrs = TrainingCtrs(samples, TargetClasses(data.targets.y, loss_name), params, others)
 		rules = CtrRules(
 			{
 				feature: params.per_feature_ctr.get(feature, params.simple_ctr)
@@ -101,17 +101,22 @@ class _Training:
 		n_rows, n_outputs = len(samples), objective.n_outputs
 		base = np.zeros(n_outputs)
 		if data.baseline is None and (params.boost_from_average or objective.always_starts):
-			base = objective.start(data.targets, data.weights).astype(np.float32)
+			base = objective.start(data.targets).astype(np.float32)
 		raw = data.start(base)
 		last = np.arange(n_rows)
 		orders = [last]
 		ordered = params.boosting_type == "Ordered"
 		if ordered or rules.need_order:
-			orders, last = row_orders(n_rows, params, self.rng)
+			orders, last = row_orders(n_rows, data.targets.groups, params, self.rng)
 		self.averaging = whole_fold(OrderedCtrs(self.ctrs, last), raw)
 		if ordered:
 			self.folds = [
-				ordered_fold(OrderedCtrs(self.ctrs, order), raw, params.fold_len_multiplier)
+				ordered_fold(
+					OrderedCtrs(self.ctrs, order),
+					raw,
+					params.fold_len_multiplier,
+					data.targets.groups,
+				)
 				for order in orders
 			]
 		else:
@@ -127,7 +132,7 @@ class _Training:
 		self.every_fold = [*structure_only, self.averaging]
 
 		self.selection = Selection(params, self.ctrs)
-		self.sampler = RowSampler(params, self.rng)
+		self.sampler = RowSampler(params, data.targets.groups, self.rng)
 		self.trained = TrainedModel(
 			TreeEnsemble(base),
 			ModelColumns(),
@@ -140,9 +145,9 @@ class _Training:
 		# Factor by which all that is learned shrinks before each tree.
 		self.factors: list[float] = []
 		self.evaluation = Evaluation(
-			ScoredSet("learn", data.targets, data.weights, self.averaging.segments[0].raw),
+			ScoredSet("learn", data.targets, self.averaging.segments[0].raw),
 			[
-				ScoredSet(name, other.targets, other.weights, other.start(base))
+				ScoredSet(name, other.targets, other.start(base))
 				for name, other in eval_sets.items()
 			],
 			metrics,
@@ -207,7 +212,7 @@ class _Training:
 				values = self._update(segment, reached[segment.rows], len(nodes), rule)
 
 		# The averaging fold is the last one.
-		weights = leaf_sums(self.data.weights, reached, len(nodes))
+		weights = leaf_sums(self.data.targets.weights, reached, len(nodes))
 		used = np.unique(tree.feature[tree.feature >= 0])
 		numbers = np.zeros(len(columns.columns), dtype=np.int64)
 		for number in used.tolist():
@@ -230,16 +235,14 @@ class _Training:
 		fold, pool = self.folds[order], self.pools[order]
 		pool.ctrs.forget_combinations()
 		gradients = [
-			self.objective.gradients(
-				data.targets[segment.rows], segment.raw, data.weights[segment.rows]
-			)
+			self.objective.gradients(data.targets.rows(segment.rows), segment.raw)
 			for segment in fold.segments
 		]
 		noise = score_noise(params, own_gradients(fold, gradients), index, self.rng)
 		evidence = TreeEvidence(
 			fold,
 			gradients,
-			data.weights,
+			data.targets.weights,
 			params.l2_leaf_reg,
 			self.sampler,
 			draws_by_level=params.sampling_frequency == "PerTreeLevel",
@@ -272,7 +275,7 @@ class _Training:
 			Isotonic(questions),
 			False,
 			langevin_deviation(params),
-			params.l2_leaf_reg * float(self.data.weights.mean()),
+			params.l2_leaf_reg * float(self.data.targets.weights.mean()),
 		)
 
 	def _update(
@@ -280,19 +283,18 @@ class _Training:
 	) -> np.ndarray:
 		"""Values for the ``segment``, by leaf or by row, which change its raw scores."""
 		params, n_body = self.params, segment.body
-		targets, weights = self.data.targets[segment.rows], self.data.weights[segment.rows]
+		targets = self.data.targets.rows(segment.rows)
+		weights = targets.weights
 		# Values that follow monotone features are regularized alike in every segment.
 		l2 = rule.noise_l2
 		if rule.isotonic.is_trivial:
 			l2 = params.l2_leaf_reg * float(weights[:n_body].mean())
 
 		def part(rows: slice, l2: float | np.ndarray) -> LeafSamples:
-			return LeafSamples(
-				targets[rows], weights[rows], segment.raw[rows], leaves[rows], n_leaves, l2
-			)
+			return LeafSamples(targets.rows(rows), segment.raw[rows], leaves[rows], n_leaves, l2)
 
 		body, rest = part(slice(n_body), l2), slice(n_body, None)
-		has_columns = self.objective.n_outputs > 1 or targets.shape[1] > 1
+		has_columns = self.objective.n_outputs > 1 or targets.y.shape[1] > 1
 		if n_body < len(targets) and (has_columns or params.approx_on_full_history):
 			tail_l2 = l2
 			if not has_columns:

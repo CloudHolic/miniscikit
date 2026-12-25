@@ -22,17 +22,17 @@ def row_values(
 	rng: np.random.Generator,
 ) -> np.ndarray:
 	"""Value of each row, where one of the ``tail`` sees the ``body`` and the tail up to it."""
-	n_body = len(body.y)
+	n_body = len(body.targets)
 
 	def step(values: np.ndarray) -> np.ndarray:
-		slopes = row_slopes(objective, tail.y, tail.raw + values[n_body:], tail.weights, rule)
+		slopes = row_slopes(objective, tail.targets, tail.raw + values[n_body:], rule)
 		raw = body.raw + values[:n_body]
 		if rule.method == "Exact":
-			found = objective.exact_leaves(body.y, raw, body.weights, body.leaves, body.n_leaves)
+			found = objective.exact_leaves(body.targets, raw, body.leaves, body.n_leaves)
 			# What the body was solved for has no sums that the tail could go on with.
 			before = Slopes(*(np.zeros((body.n_leaves, *part.shape[1:])) for part in slopes))
 		else:
-			own = row_slopes(objective, body.y, raw, body.weights, rule)
+			own = row_slopes(objective, body.targets, raw, rule)
 			before = leaf_slopes(own, body, rule, rng)
 			found = solved(before, body.l2, rule)[0]
 
@@ -46,9 +46,9 @@ def row_values(
 		return np.concatenate([found[body.leaves], solved(running, tail.l2, rule)[0]])
 
 	def total(values: np.ndarray) -> float:
-		return objective.total(body.y, body.raw + values[:n_body], body.weights)
+		return objective.total(body.targets, body.raw + values[:n_body])
 
-	return descended(np.zeros((n_body + len(tail.y), objective.n_outputs)), step, total, rule)
+	return descended(np.zeros((n_body + len(tail.targets), objective.n_outputs)), step, total, rule)
 
 
 def _running_sums(statistics: np.ndarray, leaves: np.ndarray) -> np.ndarray:

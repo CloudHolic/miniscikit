@@ -15,6 +15,10 @@ class Groups:
 	def __len__(self) -> int:
 		return len(self.sizes)
 
+	def rows(self, chosen: np.ndarray | slice) -> Groups:
+		"""Groups of the ``chosen`` rows alone, without the groups that lose all of theirs."""
+		return Groups(np.unique(self.codes[chosen], return_inverse=True)[1])
+
 	def order(self, scores: np.ndarray) -> np.ndarray:
 		"""Rows of each group in turn, from the highest score and with ties in their order."""
 		return np.lexsort((-scores, self.codes))

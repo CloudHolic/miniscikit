@@ -63,7 +63,7 @@ def _losses(
 	if batch.baseline is not None:
 		raw += batch.baseline
 
-	return np.array([metric.value(batch.targets, scores, batch.weights) for scores in raw])
+	return np.array([metric.value(batch.targets, scores) for scores in raw])
 
 
 def _is_settled(falls: np.ndarray) -> bool:

@@ -95,11 +95,11 @@ def loss_changes(
 		simplest[group] = min(simplest.get(group, column.elements), column.elements, key=len)
 	shares = equal_shares([simplest[group] for group in range(len(simplest))], n_features)
 	losses = [
-		metric.value(data.targets, raw - contributions[:, :, group], data.weights)
+		metric.value(data.targets, raw - contributions[:, :, group])
 		for group in range(len(simplest))
 	]
 
-	return (np.array(losses) - metric.value(data.targets, raw, data.weights)) @ shares
+	return (np.array(losses) - metric.value(data.targets, raw)) @ shares
 
 
 def prediction_difference(model: TrainedModel, pair: Samples) -> np.ndarray:

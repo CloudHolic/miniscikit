@@ -1,6 +1,6 @@
 """CatBoost regressor."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from functools import partial
 from typing import Any, Self
 
@@ -13,7 +13,7 @@ from minisk.extra.catboost._data import as_targets
 from minisk.extra.catboost._descriptions import Description, Loss, loss_of
 from minisk.extra.catboost._evaluation import EvalMetric, EvalSets
 from minisk.extra.catboost._feature_settings import PerFeature
-from minisk.extra.catboost._labels import Labels
+from minisk.extra.catboost._labels import Labels, check_single_target
 from minisk.extra.catboost._loss_traits import LOSSES
 from minisk.extra.catboost._model import CatBoostBase
 from minisk.extra.catboost._parameters import given_parameters
@@ -148,6 +148,17 @@ class CatBoostRegressor(CatBoostBase):
 
 		return self._predict(data, prediction_type, ntree_start, ntree_end)
 
+	def staged_predict(
+		self,
+		data: ArrayLike,
+		prediction_type: str = "RawFormulaVal",
+		ntree_start: int = 0,
+		ntree_end: int = 0,
+		eval_period: int = 1,
+	) -> Iterator[np.ndarray]:
+		"""Predictions of the trees from ``ntree_start`` on, after every ``eval_period`` more."""
+		return self._staged(data, prediction_type, ntree_start, ntree_end, eval_period)
+
 	def score(self, X: ArrayLike, y: ArrayLike) -> float:
 		"""Coefficient of determination of all the targets taken together."""
 		predicted = self.predict(X)
@@ -170,6 +181,7 @@ class CatBoostRegressor(CatBoostBase):
 	) -> Labels:
 		"""Numerical targets with the loss to train."""
 		loss = loss_of(given["loss_function"])
+
 		if not isinstance(loss, Description):
 			convert = as_targets
 			several = isinstance(loss, MultiTargetCustomObjective)
@@ -180,14 +192,13 @@ class CatBoostRegressor(CatBoostBase):
 					f"{', '.join(name for name in LOSSES if not LOSSES[name].classifies)} or a "
 					"custom objective object"
 				)
+
 			missing = loss.name == "MultiRMSEWithMissingValues"
 			convert = partial(as_targets, allow_nan=missing)
 			several = LOSSES[loss.name].multiple_targets
+
 		targets = convert(y, n_samples)
-		if targets.shape[1] > 1 and not several:
-			raise ValueError(
-				"Currently only multi-regression, multilabel and survival objectives work with "
-				"multidimensional target"
-			)
+		if not several:
+			check_single_target(targets)
 
 		return Labels(loss, targets, targets.shape[1], convert)

@@ -29,6 +29,12 @@ from minisk.extra.catboost._data import (
 from minisk.extra.catboost._descriptions import Description
 from minisk.extra.catboost._evaluation import EvalSets, History, evaluation_pairs, evaluation_sets
 from minisk.extra.catboost._feature_groups import FeatureGroups, feature_groups
+from minisk.extra.catboost._group_data import (
+	GroupArguments,
+	as_group_weights,
+	as_groups,
+	eval_group_ids,
+)
 from minisk.extra.catboost._holdout import held_rows
 from minisk.extra.catboost._importance import (
 	EFstrType,
@@ -306,17 +312,6 @@ class CatBoostBase(Estimator):
 
 		model.keep(start, stop)
 
-	def staged_predict(
-		self,
-		data: ArrayLike,
-		prediction_type: str = "RawFormulaVal",
-		ntree_start: int = 0,
-		ntree_end: int = 0,
-		eval_period: int = 1,
-	) -> Iterator[np.ndarray]:
-		"""Predictions of the trees from ``ntree_start`` on, after every ``eval_period`` more."""
-		return self._staged(data, prediction_type, ntree_start, ntree_end, eval_period)
-
 	def calc_leaf_indexes(
 		self, data: ArrayLike, ntree_start: int = 0, ntree_end: int = 0
 	) -> np.ndarray:
@@ -434,7 +429,7 @@ class CatBoostBase(Estimator):
 
 		return prediction_changes(
 			model,
-			model.leaf_covers(explained.samples, explained.weights),
+			model.leaf_covers(explained.samples, explained.targets.weights),
 			fitted.n_features,
 		)
 
@@ -498,7 +493,7 @@ class CatBoostBase(Estimator):
 							"model_output='LossFunction' needs data=(X, y) with the targets, and "
 							"a model with one output"
 						)
-					loss = partial(metric_of_loss(fitted.task).of_each, explained.targets)
+					loss = partial(metric_of_loss(fitted.task).of_each, explained.targets.y)
 					found = rescaled_contributions(model, samples, reference, groups, loss)
 
 		found = by_feature(found, groups)
@@ -537,6 +532,7 @@ class CatBoostBase(Estimator):
 		baseline: ArrayLike | None,
 		eval_set: EvalSets | None,
 		settings: Mapping[str, Any],
+		grouping: GroupArguments | None = None,
 	) -> Self:
 		"""Train on the samples, where the ``settings`` of this call take precedence."""
 		if y is None:
@@ -550,15 +546,23 @@ class CatBoostBase(Estimator):
 		)
 		samples = as_samples(table, categorical)
 		weights = as_weights(sample_weight, len(samples))
+
+		grouping = grouping or GroupArguments()
+		groups = as_groups("group_id", grouping.group_id, len(samples))
+		group_weights = as_group_weights(grouping.group_weight, groups)
+		if weights is not None and group_weights is not None:
+			raise ValueError("Only one of sample_weight and group_weight may be given")
+
 		labels = self._labels(y, len(samples), weights, given)
 		weighted = weights is not None or labels.multipliers is not None
 		objective = _objective(labels, weighted=weighted)
 		data = training_data(
 			samples,
 			labels.targets,
-			weights,
+			weights if group_weights is None else group_weights,
 			labels.multipliers,
 			as_baseline(baseline, len(samples), objective.n_outputs),
+			groups,
 		)
 
 		held, eval_sets = hold_out(given), evaluation_pairs(eval_set)
@@ -566,12 +570,17 @@ class CatBoostBase(Estimator):
 			raise ValueError("Both eval_fraction and eval_set specified")
 		if baseline is not None and eval_sets:
 			raise ValueError("Baseline should be provided for all the sets or for none of them")
-		others = evaluation_sets(eval_sets, labels, categorical, samples.n_features)
+
+		eval_ids = eval_group_ids(
+			grouping.eval_group_id, several=isinstance(eval_set, list), n_sets=len(eval_sets)
+		)
+		others = evaluation_sets(eval_sets, eval_ids, labels, categorical, samples.n_features)
 		loss_name = labels.loss.name if isinstance(labels.loss, Description) else None
+
 		if held.fraction:
 			by_class = labels.classes is not None and loss_name not in PROBABILITY
 			strata = labels.targets[:, 0] if by_class and labels.targets.shape[1] == 1 else None
-			chosen = held_rows(held, len(samples), strata)
+			chosen = held_rows(held, data.targets, strata)
 			data, others = data.rows(~chosen), {"validation": data.rows(chosen)}
 
 		first = next(iter(others.values()), None)
@@ -580,18 +589,21 @@ class CatBoostBase(Estimator):
 			categorical=samples.categorical,
 			has_baseline=baseline is not None,
 			has_eval=first is not None,
-			eval_varies=first is not None and not _is_constant(first.targets).all(),
+			eval_varies=first is not None and not _is_constant(first.targets.y).all(),
+			has_groups=groups is not None,
 		)
 		params = resolve(given, labels.loss, kind)
+
 		if loss_name is not None:
-			check_targets(loss_name, data.targets)
-		if _is_constant(data.targets).any() and not params.allow_const_label:
+			check_targets(loss_name, data.targets.y)
+
+		if _is_constant(data.targets.y).any() and not params.allow_const_label:
 			raise ValueError("All train targets are equal")
 
 		task = Task(
 			labels.loss,
 			objective.n_outputs,
-			data.targets.shape[1],
+			data.targets.y.shape[1],
 			labels.classes is not None,
 			weighted,
 		)
