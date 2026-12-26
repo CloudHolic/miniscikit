@@ -5,8 +5,8 @@ from math import ceil, floor
 import numpy as np
 
 from minisk._ranking.groups import Groups
-from minisk.extra.catboost._data import TargetRows
 from minisk.extra.catboost._parameters import HoldOut
+from minisk.extra.catboost._target_rows import TargetRows
 
 
 def held_rows(held: HoldOut, targets: TargetRows, classes: np.ndarray | None) -> np.ndarray:

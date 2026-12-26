@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from minisk._ranking.gains import ideal_gains
+from minisk._ranking.gains import discounts, ideal_gains
 from minisk._ranking.groups import Groups
 from minisk._ranking.lambdas import damping, pair_slopes, row_slopes, scaled_by_gaps
 from minisk._ranking.pairs import top_pairs
@@ -46,7 +46,7 @@ class LambdaRank(RankingObjective):
 
 		gains = params.label_gain[labels.astype(np.intp)]
 		ideal = ideal_gains(groups, gains, top)[codes]
-		changes = gain_changes(pairs, gains, groups.places(order))
+		changes = gain_changes(pairs, gains, discounts(groups.places(order)))
 		changes = np.divide(changes, ideal, out=np.zeros(len(pairs)), where=ideal > 0)
 		if params.lambdarank_norm:
 			changes = scaled_by_gaps(changes, groups, pairs, raw)

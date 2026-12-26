@@ -25,6 +25,8 @@ AUTOMATIC = {
 	"RMSEWithUncertainty": "RMSEWithUncertainty",
 }
 
+USABLE = [name for name, traits in LOSSES.items() if not traits.classifies and not traits.ranks]
+
 
 class CatBoostRegressor(CatBoostBase):
 	"""CatBoost regressor."""
@@ -37,7 +39,7 @@ class CatBoostRegressor(CatBoostBase):
 		l2_leaf_reg: float | None = None,
 		model_size_reg: float | None = None,
 		rsm: float | None = None,
-		loss_function: Loss = "RMSE",
+		loss_function: Loss | None = "RMSE",
 		border_count: int | None = None,
 		feature_border_type: str | None = None,
 		per_float_feature_quantization: str | list[str] | None = None,
@@ -180,17 +182,17 @@ class CatBoostRegressor(CatBoostBase):
 		given: Mapping[str, Any],
 	) -> Labels:
 		"""Numerical targets with the loss to train."""
-		loss = loss_of(given["loss_function"])
+		name = given.get("loss_function", "RMSE")
+		loss = loss_of(name)
 
 		if not isinstance(loss, Description):
 			convert = as_targets
 			several = isinstance(loss, MultiTargetCustomObjective)
 		else:
-			if loss.name not in LOSSES or LOSSES[loss.name].classifies:
+			if loss.name not in USABLE:
 				raise ValueError(
-					f"Invalid loss_function={given['loss_function']!r}: for regressor use "
-					f"{', '.join(name for name in LOSSES if not LOSSES[name].classifies)} or a "
-					"custom objective object"
+					f"Invalid loss_function={name!r}: for regressor use "
+					f"{', '.join(USABLE)} or a custom objective object"
 				)
 
 			missing = loss.name == "MultiRMSEWithMissingValues"

@@ -5,8 +5,8 @@ from typing import Any
 
 import numpy as np
 
-from minisk.extra.catboost._data import TargetRows
 from minisk.extra.catboost._objectives import Objective
+from minisk.extra.catboost._target_rows import TargetRows
 
 
 class MultiTargetCustomObjective:

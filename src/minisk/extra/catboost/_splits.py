@@ -1,7 +1,7 @@
 """Search for the best question of a tree with the scores of the gradients."""
 
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Protocol
 
 import numpy as np
 
@@ -9,74 +9,49 @@ from minisk._trees.growth import FeatureBests, NodeSummary, Question, Split
 from minisk._trees.monotonic import Bounds
 from minisk.extra.catboost._candidates import Block, QuestionPool
 from minisk.extra.catboost._columns import Column, ModelColumns
-from minisk.extra.catboost._evidence import RowEvidence, TreeEvidence
-from minisk.extra.catboost._monotone import Isotonic, direction
+from minisk.extra.catboost._evidence import TreeEvidence
 from minisk.extra.catboost._noise import ScoreNoise
 from minisk.extra.catboost._penalties import Selection
-from minisk.extra.catboost._scores import Evidence, Sums, scores
+from minisk.extra.catboost._question_scorers import GroupBests, QuestionScorer
 
 
-class GroupBests(NamedTuple):
-	"""Score without noise of the best question of each group, and its place in the group."""
+class LevelEvidence[E](Protocol):
+	"""What the questions of each level of a tree are scored by."""
 
-	scores: np.ndarray
-	questions: np.ndarray
+	def at(self, level: int, /) -> list[E]:
+		"""Evidence of each segment at this ``level`` of the tree, or none if no row was drawn."""
+		...
 
 
-@dataclass(frozen=True)
-class QuestionScorer:
-	"""Best question of each group for some rows."""
+class LevelScorer[E](Protocol):
+	"""Scorer of the questions for all the leaves of a level."""
 
-	kind: str
-	# Direction in which predictions must follow each feature, or 0 if in none.
-	directions: np.ndarray
-	noise: ScoreNoise
+	@property
+	def noise(self) -> ScoreNoise:
+		"""Noise to add to the scores."""
+		...
 
 	def bests(
 		self,
 		block: Block,
-		evidences: list[RowEvidence],
+		evidences: list[E],
 		leaves: np.ndarray,
 		n_leaves: int,
 		path: list[Column],
+		/,
 	) -> GroupBests:
 		"""Best question of each group of the ``block`` for the leaves that ``path`` led to."""
-		found = np.empty((len(block), block.exists().shape[1]))
-		directions = np.array([direction(column, self.directions) for column in block.columns])
-		for way in np.unique(directions).tolist():
-			groups = np.flatnonzero(directions == way)
-			part = block.take(groups)
-			isotonic = Isotonic(
-				[
-					(level + 1, direction(column, self.directions))
-					for level, column in enumerate(path)
-				]
-				+ [(0, way)]
-			)
-			sums = [_sums(part, evidence, leaves, n_leaves) for evidence in evidences]
-			found[groups, : part.exists().shape[1]] = scores(sums, self.kind, isotonic)
-
-		noisy = np.where(block.exists(), self.noise.added(found), -np.inf)
-		questions = np.argmax(noisy, axis=1)
-
-		return GroupBests(found[np.arange(len(block)), questions], questions)
-
-	def whole(self, evidence: RowEvidence) -> float:
-		"""Score of the rows when nothing is asked of them."""
-		sums = evidence.averaged.values.sum(axis=0)[np.newaxis, :, np.newaxis, np.newaxis]
-		whole = Sums(sums[:, :-1], sums[:, -1:])
-
-		return scores([Evidence(whole, whole, evidence.l2)], self.kind, Isotonic([])).item()
+		...
 
 
-class SymmetricSearch:
+class SymmetricSearch[E]:
 	"""Search for one question for all the leaves of a level."""
 
 	def __init__(
 		self,
 		pool: QuestionPool,
-		evidence: TreeEvidence,
-		scorer: QuestionScorer,
+		evidence: LevelEvidence[E],
+		scorer: LevelScorer[E],
 		selection: Selection,
 		columns: ModelColumns,
 	) -> None:
@@ -204,11 +179,3 @@ def located(blocks: list[Block], position: int) -> tuple[Block, int]:
 def node_depth(bounds: Bounds) -> int:
 	"""Depth of the node with this condition."""
 	return bounds.depth if isinstance(bounds, NodeDepth) else 0
-
-
-def _sums(block: Block, evidence: RowEvidence, leaves: np.ndarray, n_leaves: int) -> Evidence:
-	averaged = block.sums(evidence.averaged, leaves, n_leaves)
-	same = evidence.judged is evidence.averaged
-	judged = averaged if same else block.sums(evidence.judged, leaves, n_leaves)
-
-	return Evidence(averaged, judged, evidence.l2)

@@ -6,9 +6,11 @@ from typing import NamedTuple
 
 import numpy as np
 
-from minisk.extra.catboost._data import TargetRows
+from minisk._ranking.pairs import WeightedPairs
 from minisk.extra.catboost._monotone import Isotonic
 from minisk.extra.catboost._objectives import Objective
+from minisk.extra.catboost._pair_matrices import between_leaves, joint_values
+from minisk.extra.catboost._target_rows import TargetRows, pairs_of
 
 TINY = 1e-20
 
@@ -27,6 +29,10 @@ class LeafRule:
 	noise: float
 	# Regularization multiplied by the average weight of all the rows, which sizes the noise.
 	noise_l2: float
+	# Whether the average of the values over the rows is taken off after all the steps.
+	centers: bool
+	# Regularization of values that are found together from the pairs, None if each is by itself.
+	joint_l2: float | None
 
 
 @dataclass(frozen=True)
@@ -71,7 +77,12 @@ def estimate(
 		if rule.method == "Exact":
 			return objective.exact_leaves(targets, raw, leaves, samples.n_leaves)
 
-		slopes = leaf_slopes(row_slopes(objective, targets, raw, rule), samples, rule, rng)
+		drawn = objective.drawn(targets, samples.raw, rng)
+		slopes = leaf_slopes(row_slopes(objective, drawn, raw, rule), samples, rule, rng)
+		if rule.joint_l2 is not None:
+			pairs = pairs_of(drawn)
+			return joint_step(pairs, slopes.gradients, samples, rule.joint_l2)
+
 		change, scales = solved(slopes, samples.l2, rule)
 		if rule.isotonic.is_trivial or rule.fits_steps:
 			return rule.isotonic.fit(change, scales)
@@ -81,7 +92,20 @@ def estimate(
 	def total(values: np.ndarray) -> float:
 		return objective.total(targets, samples.raw + values[leaves])
 
-	return descended(np.zeros((samples.n_leaves, samples.raw.shape[1])), step, total, rule)
+	values = descended(np.zeros((samples.n_leaves, samples.raw.shape[1])), step, total, rule)
+
+	return centered(values, samples, rule) if rule.centers else values
+
+
+def joint_step(
+	pairs: WeightedPairs, gradients: np.ndarray, samples: LeafSamples, l2: float
+) -> np.ndarray:
+	"""Step of all the leaves at once, where empty ones stay."""
+	weights = between_leaves(pairs, samples.leaves, samples.n_leaves)
+	step = joint_values(weights, gradients[:, 0], l2)
+	step[np.bincount(samples.leaves, minlength=samples.n_leaves) == 0] = 0
+
+	return step[:, np.newaxis]
 
 
 def descended(
@@ -112,16 +136,28 @@ def descended(
 	return values
 
 
+def centered(values: np.ndarray, samples: LeafSamples, rule: LeafRule) -> np.ndarray:
+	"""The ``values`` less their weighted average, apart from those of empty leaves."""
+	average = samples.targets.weights @ values[samples.leaves] / samples.targets.weights.sum()
+	# An empty leaf must move along with the others to stay in its place among them.
+	moved = np.bincount(samples.leaves, minlength=samples.n_leaves) > 0
+	moved |= not rule.isotonic.is_trivial
+
+	return np.where(moved[:, np.newaxis], values - average, values)
+
+
 def row_slopes(
 	objective: Objective, targets: TargetRows, raw: np.ndarray, rule: LeafRule
 ) -> Slopes:
-	"""Slopes of each row, whose weights stand for the curvatures in the gradient method."""
+	"""Slopes of each row, whose divisors stand for the curvatures in the gradient method."""
 	if rule.method == "Newton":
 		return Slopes(*objective.derivatives(targets, raw))
 
 	gradients = objective.gradients(targets, raw)
 
-	return Slopes(gradients, np.broadcast_to(targets.weights[:, np.newaxis], gradients.shape))
+	return Slopes(
+		gradients, np.broadcast_to(objective.divisors(targets)[:, np.newaxis], gradients.shape)
+	)
 
 
 def leaf_slopes(

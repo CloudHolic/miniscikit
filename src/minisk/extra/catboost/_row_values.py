@@ -25,14 +25,15 @@ def row_values(
 	n_body = len(body.targets)
 
 	def step(values: np.ndarray) -> np.ndarray:
-		slopes = row_slopes(objective, tail.targets, tail.raw + values[n_body:], rule)
+		drawn = objective.drawn(tail.targets, tail.raw, rng)
+		slopes = row_slopes(objective, drawn, tail.raw + values[n_body:], rule)
 		raw = body.raw + values[:n_body]
 		if rule.method == "Exact":
 			found = objective.exact_leaves(body.targets, raw, body.leaves, body.n_leaves)
 			# What the body was solved for has no sums that the tail could go on with.
 			before = Slopes(*(np.zeros((body.n_leaves, *part.shape[1:])) for part in slopes))
 		else:
-			own = row_slopes(objective, body.targets, raw, rule)
+			own = row_slopes(objective, objective.drawn(body.targets, body.raw, rng), raw, rule)
 			before = leaf_slopes(own, body, rule, rng)
 			found = solved(before, body.l2, rule)[0]
 

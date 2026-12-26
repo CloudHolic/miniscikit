@@ -294,6 +294,8 @@ class XGBBase(Estimator):
 		rng: np.random.Generator,
 	) -> XGBObjective:
 		name = self.objective
+		if name is None and query is None:
+			name = "reg:squarederror"
 		if isinstance(name, str):
 			unused = [
 				parameter

@@ -5,6 +5,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from minisk._ranking.pairs import WeightedPairs
 from minisk.extra.catboost._folds import Fold
 from minisk.extra.catboost._sampling import RowSampler
 
@@ -25,6 +26,39 @@ class RowEvidence(NamedTuple):
 	l2: float
 
 
+class PairEvidence(NamedTuple):
+	"""Gradients of all the rows, and the pairs that were drawn."""
+
+	gradients: RowStatistics
+	pairs: WeightedPairs
+
+
+class PairTreeEvidence:
+	"""Evidence for the questions of one tree of a loss that is judged by its pairs."""
+
+	def __init__(
+		self,
+		gradients: np.ndarray,
+		pairs: WeightedPairs,
+		sampler: RowSampler,
+		*,
+		draws_by_level: bool,
+	) -> None:
+		self.gradients = RowStatistics(np.arange(len(gradients)), gradients)
+		self.pairs = pairs
+		self.sampler = sampler
+		self.draws_by_level = draws_by_level
+		self._drawn = pairs
+
+	def at(self, level: int) -> list[PairEvidence]:
+		"""Evidence at this ``level`` of the tree."""
+		if not level or self.draws_by_level:
+			weights = self.pairs.weights * self.sampler.draw_pairs(self.pairs)
+			self._drawn = WeightedPairs(self.pairs.winners, self.pairs.losers, weights)
+
+		return [PairEvidence(self.gradients, self._drawn)]
+
+
 class TreeEvidence:
 	"""Evidence for the questions of one tree, from the gradients of each segment of a fold."""
 
@@ -32,7 +66,7 @@ class TreeEvidence:
 		self,
 		fold: Fold,
 		gradients: list[np.ndarray],
-		weights: np.ndarray,
+		weights: list[np.ndarray],
 		l2_leaf_reg: float,
 		sampler: RowSampler,
 		*,
@@ -68,7 +102,7 @@ class TreeEvidence:
 
 		found = self._places[draw][rows]
 		drawn = found >= 0
-		l2 = self.l2_leaf_reg * float(self.weights.mean())
+		l2 = self.l2_leaf_reg * float(self.fold.segments[0].targets.weights.mean())
 		if not drawn.any():
 			nothing = RowStatistics(rows[:0], np.zeros((0, self.own.shape[1] + 1)))
 			return RowEvidence(nothing, nothing, l2)
@@ -84,16 +118,17 @@ class TreeEvidence:
 	def _evidences(self, multipliers: np.ndarray) -> list[RowEvidence]:
 		evidences = []
 
-		for segment, gradients in zip(self.fold.segments, self.gradients, strict=True):
+		for segment, gradients, weights in zip(
+			self.fold.segments, self.gradients, self.weights, strict=True
+		):
 			# A single group of all the rows leaves none to judge the questions.
 			if segment.judged_from == len(segment.rows):
 				continue
 
-			weights = self.weights[segment.rows]
 			statistics = np.column_stack([gradients, weights])
 			factors = multipliers[segment.rows]
 			drawn = factors > 0
-			l2 = self.l2_leaf_reg * float(weights[: segment.body].mean())
+			l2 = self.l2_leaf_reg * float(segment.targets.weights[: segment.body].mean())
 
 			judging = drawn.copy()
 			judging[: segment.judged_from] = False

@@ -1,8 +1,12 @@
 """Measures of how well each group is ranked."""
 
+from collections.abc import Callable
+
 import numpy as np
 
 from minisk._ranking.groups import Groups
+
+type Discount = Callable[[np.ndarray], np.ndarray]
 
 
 def exponential_gains(labels: np.ndarray) -> np.ndarray:
@@ -15,16 +19,27 @@ def discounts(places: np.ndarray) -> np.ndarray:
 	return 1 / np.log2(places + 2)
 
 
+def reciprocals(places: np.ndarray) -> np.ndarray:
+	"""Part of the gain that counts at each of the ``places``, which falls faster."""
+	return 1 / (places + 1)
+
+
 def discounted_gains(
-	groups: Groups, gains: np.ndarray, places: np.ndarray, top: float
+	groups: Groups,
+	gains: np.ndarray,
+	places: np.ndarray,
+	top: float,
+	discount: Discount = discounts,
 ) -> np.ndarray:
 	"""Discounted cumulative gain of the first ``top`` rows of each group."""
-	return groups.sums(np.where(places < top, gains * discounts(places), 0.0))
+	return groups.sums(np.where(places < top, gains * discount(places), 0.0))
 
 
-def ideal_gains(groups: Groups, gains: np.ndarray, top: float) -> np.ndarray:
+def ideal_gains(
+	groups: Groups, gains: np.ndarray, top: float, discount: Discount = discounts
+) -> np.ndarray:
 	"""Largest discounted cumulative gain that an order of each group can have."""
-	return discounted_gains(groups, gains, groups.places(groups.order(gains)), top)
+	return discounted_gains(groups, gains, groups.places(groups.order(gains)), top, discount)
 
 
 def average_precisions(

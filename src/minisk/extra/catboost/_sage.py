@@ -24,22 +24,35 @@ def sage_values(
 ) -> np.ndarray:
 	"""Mean fall of the loss when a feature is revealed after others in a random order."""
 	features = np.array(sorted(model.used_features()), dtype=np.int64)
-	size = min(batch_size, len(data.samples))
 	falls = np.zeros((n_rounds, data.samples.n_features))
 	if not len(features):
 		return falls[0]
 
 	for done in range(n_rounds):
 		order = rng.permutation(features)
-		batch = data.rows(rng.choice(len(data.samples), size, replace=False))
-		falls[done, order] = -np.diff(_losses(model, data.samples, batch, metric, order, rng))
+		batch = data.rows(_drawn_rows(data, batch_size, rng))
+		falls[done, order] = np.diff(_merits(model, data.samples, batch, metric, order, rng))
 		if stops_early and done + 1 >= FIRST_ROUNDS and _is_settled(falls[: done + 1]):
 			return falls[: done + 1].mean(axis=0)
 
 	return falls.mean(axis=0)
 
 
-def _losses(
+def _drawn_rows(data: TrainingData, batch_size: int, rng: np.random.Generator) -> np.ndarray:
+	"""Random rows, or all those of random groups if there are any."""
+	groups, n_rows = data.targets.groups, len(data.samples)
+	if groups is None:
+		return rng.choice(n_rows, min(batch_size, n_rows), replace=False)
+
+	order = rng.permutation(len(groups))
+	n_drawn = np.searchsorted(np.cumsum(groups.sizes[order]), batch_size, side="right")
+	drawn = np.zeros(len(groups), dtype=bool)
+	drawn[order[: max(int(n_drawn), 1)]] = True
+
+	return np.flatnonzero(drawn[groups.codes])
+
+
+def _merits(
 	model: TrainedModel,
 	background: Samples,
 	batch: TrainingData,
@@ -47,7 +60,7 @@ def _losses(
 	order: np.ndarray,
 	rng: np.random.Generator,
 ) -> np.ndarray:
-	"""Loss of the ``batch`` with none, then one more and at last all features revealed."""
+	"""Merit of the ``batch`` with none, then one more and at last all features revealed."""
 	size, n_stages = len(batch.samples), len(order) + 1
 	stages = batch.samples.rows(np.tile(np.arange(size), n_stages))
 	for place, feature in enumerate(order.tolist()):
@@ -63,7 +76,7 @@ def _losses(
 	if batch.baseline is not None:
 		raw += batch.baseline
 
-	return np.array([metric.value(batch.targets, scores) for scores in raw])
+	return np.array([metric.merit(metric.value(batch.targets, scores)) for scores in raw])
 
 
 def _is_settled(falls: np.ndarray) -> bool:

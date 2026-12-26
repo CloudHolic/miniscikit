@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk._ranking.groups import Groups
+from minisk.extra.catboost._target_rows import GroupData, TargetRows
 
 MISSING_TEXTS = frozenset(
 	(
@@ -43,24 +43,6 @@ class Samples:
 			self.numbers[chosen],
 			{feature: texts[chosen] for feature, texts in self.categories.items()},
 		)
-
-
-@dataclass(frozen=True)
-class TargetRows:
-	"""Targets of some rows, with all that a loss or a metric reads next to them."""
-
-	y: np.ndarray
-	weights: np.ndarray
-	groups: Groups | None
-
-	def __len__(self) -> int:
-		return len(self.y)
-
-	def rows(self, chosen: np.ndarray | slice) -> TargetRows:
-		"""Targets at the ``chosen`` positions with all that belongs to them."""
-		groups = None if self.groups is None else self.groups.rows(chosen)
-
-		return TargetRows(self.y[chosen], self.weights[chosen], groups)
 
 
 @dataclass(frozen=True)
@@ -246,15 +228,31 @@ def training_data(
 	weights: np.ndarray | None,
 	multipliers: np.ndarray | None,
 	baseline: np.ndarray | None,
-	groups: Groups | None = None,
+	grouped: GroupData | None = None,
 ) -> TrainingData:
 	"""Samples with their targets, and weights that include those of their classes."""
+	if weights is not None and grouped is not None and grouped.weights is not None:
+		raise ValueError("Only one of sample_weight and group_weight may be given")
+
 	if weights is None:
 		weights = np.ones(len(samples))
 	if multipliers is not None:
 		weights = weights * multipliers[targets[:, 0].astype(np.intp)]
 
-	return TrainingData(samples, TargetRows(targets, weights, groups), baseline)
+	if grouped is None:
+		return TrainingData(samples, TargetRows(targets, weights), baseline)
+
+	weighs_groups = grouped.weights is not None
+	rows = TargetRows(
+		targets,
+		weights if grouped.weights is None else grouped.weights,
+		grouped.groups,
+		grouped.pairs,
+		weighs_groups,
+		grouped.subgroups,
+	)
+
+	return TrainingData(samples, rows, baseline)
 
 
 def _single(values: np.ndarray) -> np.ndarray:

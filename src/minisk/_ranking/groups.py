@@ -42,8 +42,33 @@ class Groups:
 
 		return running - sums[self.starts][self.codes]
 
+	def sums_between(
+		self, values: np.ndarray, order: np.ndarray, first: np.ndarray, last: np.ndarray
+	) -> np.ndarray:
+		"""Sum over the rows between each of ``first`` and that of ``last`` in the ``order``."""
+		sums = self.running_sums(values, order)
+
+		return sums[last] - values[last] - sums[first]
+
+	def products_before(self, values: np.ndarray, order: np.ndarray) -> np.ndarray:
+		"""Product for each row over the rows of its group before itself in the ``order``."""
+		ordered, products = values[order], np.empty(len(order))
+		# Groups of about the same size share a table, so that a large one does not widen the rest.
+		widths = np.exp2(np.ceil(np.log2(self.sizes))).astype(np.intp)
+		for width in np.unique(widths).tolist():
+			chosen = np.flatnonzero(widths == width)
+			inside = np.arange(width) < self.sizes[chosen, np.newaxis]
+			places = (self.starts[chosen, np.newaxis] + np.arange(width))[inside]
+			table = np.ones((len(chosen), width + 1))
+			table[:, 1:][inside] = ordered[places]
+			products[order[places]] = np.cumprod(table, axis=1)[:, :-1][inside]
+
+		return products
+
+	def firsts(self, values: np.ndarray) -> np.ndarray:
+		"""Value of the first row of each group."""
+		return values[np.unique(self.codes, return_index=True)[1]]
+
 	def varying(self, values: np.ndarray) -> np.ndarray:
 		"""Whether the rows of each group have more than one value."""
-		first = np.unique(self.codes, return_index=True)[1]
-
-		return self.sums(values != values[first][self.codes]) > 0
+		return self.sums(values != self.firsts(values)[self.codes]) > 0

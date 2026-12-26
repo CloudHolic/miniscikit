@@ -12,7 +12,6 @@ from minisk._losses.lq import Lq
 from minisk._losses.poisson import Poisson
 from minisk._losses.squared_error import SquaredError
 from minisk._losses.tweedie import Tweedie
-from minisk.extra.catboost._data import TargetRows
 from minisk.extra.catboost._descriptions import Description
 from minisk.extra.catboost._losses import (
 	AbsolutePercentage,
@@ -28,6 +27,7 @@ from minisk.extra.catboost._losses import (
 	SquaredPercentage,
 )
 from minisk.extra.catboost._survival import DISTRIBUTIONS, AcceleratedFailureTime
+from minisk.extra.catboost._target_rows import TargetRows
 
 MARGIN = 1e-6
 WIDEST_MARGIN = 0.01
@@ -68,10 +68,25 @@ class ExactLeaves(Protocol):
 class Objective:
 	"""What training needs to know of a loss, with the weights already multiplied in."""
 
+	# Whether only the differences of the raw scores matter, so that the leaves average to 0.
+	centers_leaves = False
+	# Whether pairs of samples, rather than their targets, tell what to learn.
+	reads_pairs = False
+	# Whether the pairs between the leaves settle the values of all of them together.
+	joins_leaves = False
+
 	def __init__(self, n_outputs: int, *, always_starts: bool = False) -> None:
 		self.n_outputs = n_outputs
 		# Whether training starts from the average even if it is not asked to.
 		self.always_starts = always_starts
+
+	def prepared(self, targets: TargetRows, rng: np.random.Generator) -> TargetRows:
+		"""The ``targets`` with all that the loss reads, after a check of them."""
+		return targets
+
+	def drawn(self, targets: TargetRows, raw: np.ndarray, rng: np.random.Generator) -> TargetRows:
+		"""The ``targets`` with what the loss draws at random for these raw scores."""
+		return targets
 
 	def gradients(self, targets: TargetRows, raw: np.ndarray) -> np.ndarray:
 		"""Weighted slope toward a lower loss of each sample and output."""
@@ -80,6 +95,10 @@ class Objective:
 	def derivatives(self, targets: TargetRows, raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 		"""The gradients with the weighted second derivatives by each output, or by each pair."""
 		raise NotImplementedError
+
+	def divisors(self, targets: TargetRows) -> np.ndarray:
+		"""Weight of each sample that its gradient is averaged by."""
+		return targets.weights
 
 	def total(self, targets: TargetRows, raw: np.ndarray) -> float:
 		"""Weighted sum of the losses."""

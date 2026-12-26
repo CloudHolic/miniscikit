@@ -10,7 +10,6 @@ from minisk._core.inputs import as_integer, as_real
 from minisk._core.parameters import check_choice
 from minisk.extra.catboost._borders import BORDER_TYPES
 from minisk.extra.catboost._ctr_descriptions import (
-	DEFAULT_CTRS,
 	MAX_TARGET_BORDERS,
 	CtrRule,
 	ctr_rules,
@@ -290,7 +289,7 @@ class _Resolver(_Values):
 				self.learning_rate(iterations, keeps_best=keeps_best, from_average=from_average)
 			),
 			depth=depth,
-			l2_leaf_reg=_single(self.real("l2_leaf_reg", 3.0, low=0)),
+			l2_leaf_reg=_single(self.real("l2_leaf_reg", self.traits.l2_leaf_reg, low=0)),
 			model_size_reg=self.real("model_size_reg", 0.5, low=0),
 			rsm=self.real("rsm", 1.0, low=0, high=1, open_low=True),
 			common_borders=common,
@@ -306,7 +305,9 @@ class _Resolver(_Values):
 			boosting_type=boosting_type,
 			has_time=self.flag("has_time", False),
 			random_seed=self.random_seed(),
-			random_strength=self.real("random_strength", 1.0, low=0),
+			random_strength=self.real(
+				"random_strength", 0.0 if self.traits.joins_leaves else 1.0, low=0
+			),
 			random_score_type=self.choice(
 				"random_score_type",
 				"NormalWithModelSizeDecrease",
@@ -340,15 +341,17 @@ class _Resolver(_Values):
 			langevin=langevin,
 			diffusion_temperature=temperature,
 			posterior_sampling=posterior,
-			one_hot_max_size=self.integer("one_hot_max_size", 2, low=0),
+			one_hot_max_size=self.integer("one_hot_max_size", self.traits.one_hot_max_size, low=0),
 			max_ctr_complexity=self.integer(
 				"max_ctr_complexity", 4 if iterations >= LONG_TRAINING else 1, low=0, high=15
 			),
 			simple_ctr=ctr_rules(
-				"simple_ctr", self.given.get("simple_ctr", DEFAULT_CTRS), target_borders
+				"simple_ctr", self.given.get("simple_ctr", self.traits.ctrs), target_borders
 			),
 			combinations_ctr=ctr_rules(
-				"combinations_ctr", self.given.get("combinations_ctr", DEFAULT_CTRS), target_borders
+				"combinations_ctr",
+				self.given.get("combinations_ctr", self.traits.ctrs),
+				target_borders,
 			),
 			per_feature_ctr=self.per_feature_ctr(target_borders),
 			counter_calc_method=self.choice(
@@ -367,7 +370,9 @@ class _Resolver(_Values):
 			metric_period=self.integer("metric_period", 1, low=1),
 			eval_fraction=self.eval_fraction(),
 		)
-		_check_combinations(params, self.loss_name)
+		_check_combinations(params, self.loss_name, target_borders or 1)
+		if self.traits.joins_leaves:
+			_check_joined(params, self.loss_name)
 
 		return params
 
@@ -397,7 +402,9 @@ class _Resolver(_Values):
 
 	def common_borders(self) -> BorderRule:
 		return BorderRule(
-			self.integer("border_count", 254, low=1, high=MAX_BORDERS),
+			self.integer(
+				"border_count", 32 if self.traits.joins_leaves else 254, low=1, high=MAX_BORDERS
+			),
 			self.choice("feature_border_type", "GreedyLogSum", BORDER_TYPES),
 			self.choice("nan_mode", "Min", NAN_MODES),
 		)
@@ -420,11 +427,16 @@ class _Resolver(_Values):
 	def bootstrap(self) -> tuple[str, float]:
 		"""Bootstrap type and the fraction of the rows it draws."""
 		by_group = self.sampling_unit() == "Group"
+		joined = self.traits.joins_leaves
 		default = "Bayesian" if by_group or self.traits.samples_by_bayesian else "MVS"
+		if joined:
+			default = "Bernoulli"
 		kind = self.choice("bootstrap_type", default, ("Bayesian", "Bernoulli", "MVS", "No"))
 
 		if by_group and kind == "MVS":
 			raise ValueError("MVS bootstrap supports per object sampling only.")
+		if joined and kind == "MVS":
+			raise ValueError(f"MVS bootstrap can't draw the pairs of {self.loss_name}.")
 		if by_group and kind != "No" and not self.kind.has_groups:
 			raise ValueError("sampling_unit='Group' needs group_id")
 		if kind == "No" and ("subsample" in self.given or "bagging_temperature" in self.given):
@@ -434,7 +446,7 @@ class _Resolver(_Values):
 		if kind == "Bernoulli" and "bagging_temperature" in self.given:
 			raise ValueError("bagging temperature available for bayesian bootstrap only")
 
-		fraction = {"Bernoulli": 0.66, "MVS": 0.8}.get(kind, 1.0)
+		fraction = {"Bernoulli": 0.5 if joined else 0.66, "MVS": 0.8}.get(kind, 1.0)
 		if self.kind.n_rows < FEW_ROWS:
 			fraction = 1.0
 
@@ -504,11 +516,16 @@ class _Resolver(_Values):
 				f"Newton leaves estimation method is not supported for {self.loss_name} loss "
 				"function" + (" with q < 2" if self.loss_name == "Lq" else "")
 			)
+		if method == "Gradient" and self.traits.gradient_steps is None:
+			raise ValueError(
+				f"At the moment, in the {self.loss_name} mode, changing the {name} parameter is "
+				"prohibited."
+			)
 		if method == "Exact":
 			if not self.traits.has_exact_leaves:
 				raise ValueError(
-					"Exact method is only available for Quantile, MultiQuantile, MAE, MAPE, "
-					"RMSPE and LogCosh loss functions."
+					"Exact method is only available for Quantile, GroupQuantile, MultiQuantile, "
+					"MAE, MAPE, RMSPE and LogCosh loss functions."
 				)
 			if constrained:
 				raise ValueError(
@@ -532,10 +549,16 @@ class _Resolver(_Values):
 
 	def backtracking(self, *, langevin: bool) -> str:
 		custom = self.loss_name is None
-		default = "No" if langevin or custom else "AnyImprovement"
+		works = self.traits.backtracks
+		default = "No" if langevin or custom or not works else "AnyImprovement"
 		kind = self.choice("leaf_estimation_backtracking", default, ("No", "AnyImprovement"))
 		if custom and kind != "No":
 			raise ValueError("A user defined loss needs leaf_estimation_backtracking='No'")
+
+		if kind != "No" and not works:
+			raise ValueError(
+				f"Backtracking is not supported for the {self.loss_name} loss function"
+			)
 
 		return kind
 
@@ -603,13 +626,30 @@ def _max_depth(grow_policy: str) -> int | None:
 	return None if grow_policy == "Lossguide" else MAX_DEPTH
 
 
-def _check_combinations(params: CatBoostParams, loss_name: str | None) -> None:
+def _check_joined(params: CatBoostParams, loss_name: str | None) -> None:
+	"""Check what losses that find the values of the leaves together can't be trained with."""
+	if params.grow_policy != "SymmetricTree":
+		raise ValueError("Pairwise mode is not supported for nonsymmetric trees on CPU.")
+	if params.boosting_type == "Ordered":
+		raise ValueError(f"Boosting type should be plain for {loss_name}")
+	if params.monotone_constraints.any():
+		raise ValueError("Monotone constraints is unsupported for pairwise loss functions.")
+	if params.one_hot_max_size > 1:
+		raise ValueError(
+			"Pairwise scoring loss functions do not support one hot features, so "
+			"one_hot_max_size must be < 2 (all categorical features will be used in CTRs)."
+		)
+
+
+def _check_combinations(params: CatBoostParams, loss_name: str | None, target_borders: int) -> None:
 	rules = [params.simple_ctr, params.combinations_ctr, *params.per_feature_ctr.values()]
-	most_borders = max(rule.target_borders or 1 for kinds in rules for rule in kinds)
+	most_borders = max(
+		target_borders, *(rule.target_borders or 1 for kinds in rules for rule in kinds)
+	)
 	if (
 		loss_name in LOSSES
 		and loss_name not in MULTICLASS
-		and LOSSES[loss_name].classifies
+		and (LOSSES[loss_name].classifies or LOSSES[loss_name].ranks)
 		and most_borders > 1
 	):
 		raise ValueError(

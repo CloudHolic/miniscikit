@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from minisk._ranking.gains import ideal_gains
+from minisk._ranking.gains import discounts, ideal_gains
 from minisk._ranking.lambdas import damping, pair_slopes, row_slopes, scaled_by_gaps
 from minisk._ranking.pairs import Pairs, random_pairs, top_pairs
 from minisk._ranking.swaps import gain_changes, precision_changes
@@ -143,7 +143,7 @@ class GainObjective(RankingObjective):
 		gains = as_gains(labels, exponential=self.params.ndcg_exp_gain)
 		ideal = ideal_gains(groups, gains, self.top)[groups.codes[pairs.winners]]
 
-		return gain_changes(pairs, gains, groups.places(order)) / ideal
+		return gain_changes(pairs, gains, discounts(groups.places(order))) / ideal
 
 
 class PrecisionObjective(RankingObjective):

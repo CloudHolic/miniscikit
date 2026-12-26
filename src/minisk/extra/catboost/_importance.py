@@ -8,10 +8,7 @@ import numpy as np
 
 from minisk._trees.shap import expected_values
 from minisk._trees.structure import Tree
-from minisk.extra.catboost._columns import (
-	Column,
-	OneHotColumn,
-)
+from minisk.extra.catboost._columns import Column, OneHotColumn
 from minisk.extra.catboost._data import Samples, TrainingData
 from minisk.extra.catboost._feature_groups import FeatureGroups, equal_shares
 from minisk.extra.catboost._metrics import Metric
@@ -94,12 +91,12 @@ def loss_changes(
 	for group, column in zip(groups.of_column.tolist(), model.columns.columns, strict=True):
 		simplest[group] = min(simplest.get(group, column.elements), column.elements, key=len)
 	shares = equal_shares([simplest[group] for group in range(len(simplest))], n_features)
-	losses = [
-		metric.value(data.targets, raw - contributions[:, :, group])
+	merits = [
+		metric.merit(metric.value(data.targets, raw - contributions[:, :, group]))
 		for group in range(len(simplest))
 	]
 
-	return (np.array(losses) - metric.value(data.targets, raw)) @ shares
+	return (metric.merit(metric.value(data.targets, raw)) - np.array(merits)) @ shares
 
 
 def prediction_difference(model: TrainedModel, pair: Samples) -> np.ndarray:

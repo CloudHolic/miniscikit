@@ -3,16 +3,14 @@
 import copy
 import inspect
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
-from functools import partial
+from dataclasses import replace
 from typing import Any, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.estimator import Estimator
-from minisk._core.inputs import as_flag, as_integer, as_member, as_real
-from minisk._core.parameters import check_choice
+from minisk._core.inputs import as_integer, as_real
 from minisk.exceptions import NotFittedError
 from minisk.extra.catboost._actual_parameters import actual_parameters
 from minisk.extra.catboost._custom import CustomObjective
@@ -27,71 +25,33 @@ from minisk.extra.catboost._data import (
 	training_data,
 )
 from minisk.extra.catboost._descriptions import Description
-from minisk.extra.catboost._evaluation import EvalSets, History, evaluation_pairs, evaluation_sets
-from minisk.extra.catboost._feature_groups import FeatureGroups, feature_groups
-from minisk.extra.catboost._group_data import (
-	GroupArguments,
-	as_group_weights,
-	as_groups,
-	eval_group_ids,
-)
+from minisk.extra.catboost._evaluation import EvalSets, evaluation_pairs, evaluation_sets
+from minisk.extra.catboost._explanations import Data, ImportanceArguments, feature_importance
+from minisk.extra.catboost._fitted import Fitted
+from minisk.extra.catboost._group_data import GroupArguments, eval_group_ids, group_data
 from minisk.extra.catboost._holdout import held_rows
-from minisk.extra.catboost._importance import (
-	EFstrType,
-	loss_changes,
-	prediction_changes,
-	prediction_difference,
-	split_interactions,
-)
+from minisk.extra.catboost._importance import EFstrType
+from minisk.extra.catboost._label_pairs import with_pairs
 from minisk.extra.catboost._labels import Labels
-from minisk.extra.catboost._loss_traits import PROBABILITY
-from minisk.extra.catboost._metrics import Task, metric_of_loss, metrics_for
+from minisk.extra.catboost._loss_traits import PROBABILITY, is_ranking
+from minisk.extra.catboost._metric_traits import Task
+from minisk.extra.catboost._metrics import metrics_for
 from minisk.extra.catboost._objectives import Objective, check_targets, objective_for
 from minisk.extra.catboost._parameters import (
-	CatBoostParams,
 	DataKind,
+	HoldOut,
 	canonical,
 	hold_out,
 	resolve,
 	with_fit_settings,
 )
-from minisk.extra.catboost._predictions import chances, predictions
-from minisk.extra.catboost._sage import sage_values
-from minisk.extra.catboost._shap import (
-	EShapCalcType,
-	by_feature,
-	contributions_against,
-	feature_interactions,
-	group_contributions,
-	rescaled_contributions,
-)
-from minisk.extra.catboost._trained_model import TrainedModel
+from minisk.extra.catboost._predictions import predictions
+from minisk.extra.catboost._ranking_metrics import loss_metric
+from minisk.extra.catboost._ranking_objectives import ranking_objective_for
+from minisk.extra.catboost._shap import EShapCalcType
+from minisk.extra.catboost._target_rows import TargetRows
 from minisk.extra.catboost._training import train
 from minisk.extra.catboost._uncertainty import ensemble_predictions
-
-type Data = ArrayLike | tuple[ArrayLike, ArrayLike]
-
-
-@dataclass
-class Fitted:
-	"""All that training leaves in a model."""
-
-	model: TrainedModel
-	params: CatBoostParams
-	loss_name: str | None
-	task: Task
-	# Conversion of targets to those that training takes.
-	convert: Callable[[ArrayLike, int], np.ndarray]
-	classes: np.ndarray | None
-	multipliers: np.ndarray | None
-	categorical: tuple[int, ...]
-	n_features: int
-	given: Mapping[str, Any]
-	history: History
-	eval_scores: list[np.ndarray]
-	# Names of the features, and those that are still listed.
-	names: list[str]
-	listed: list[int]
 
 
 class CatBoostBase(Estimator):
@@ -217,7 +177,12 @@ class CatBoostBase(Estimator):
 		fitted = self._checked()
 
 		return actual_parameters(
-			fitted.params, fitted.given, fitted.categorical, fitted.classes, fitted.multipliers
+			fitted.params,
+			fitted.task.measure,
+			fitted.given,
+			fitted.categorical,
+			fitted.classes,
+			fitted.multipliers,
 		)
 
 	def get_cat_feature_indices(self) -> list[int]:
@@ -317,8 +282,8 @@ class CatBoostBase(Estimator):
 	) -> np.ndarray:
 		"""Number of the leaf that each sample reaches in each tree."""
 		model = self._checked().model
-		samples, _ = self._new_samples(data)
-		start, stop = self._tree_range(ntree_start, ntree_end)
+		samples, _ = self._checked().new_samples(data)
+		start, stop = self._checked().tree_range(ntree_start, ntree_end)
 		matrix = model.matrix(samples)
 		found = np.empty((len(samples), stop - start), dtype=np.uint32)
 		for place, index in enumerate(range(start, stop)):
@@ -341,11 +306,11 @@ class CatBoostBase(Estimator):
 	) -> np.ndarray:
 		"""Raw scores of models cut from this one, or the uncertainty that they show."""
 		fitted = self._checked()
-		samples, one_row = self._new_samples(data)
+		samples, one_row = self._checked().new_samples(data)
 		found = ensemble_predictions(
 			fitted.model,
 			samples,
-			self._tree_range(0, ntree_end)[1],
+			self._checked().tree_range(0, ntree_end)[1],
 			as_integer("virtual_ensembles_count", virtual_ensembles_count, low=1),
 			prediction_type,
 			fitted.loss_name,
@@ -357,6 +322,12 @@ class CatBoostBase(Estimator):
 	@property
 	def feature_importances_(self) -> np.ndarray | None:
 		"""Percent of each feature in how much the predictions change with it."""
+		if self._fitted is not None and is_ranking(self._fitted.loss_name):
+			raise AttributeError(
+				"The importance for a ranking loss needs samples: use get_feature_importance"
+				"(data=(X, y), group_id=...)"
+			)
+
 		return None if self._fitted is None else self.get_feature_importance()
 
 	def get_feature_importance(
@@ -376,152 +347,21 @@ class CatBoostBase(Estimator):
 		sage_detect_convergence: bool = True,
 	) -> np.ndarray:
 		"""Importance of the features, for the whole model or for each of the samples."""
-		fitted = self._checked()
-		model, kind = fitted.model, as_member("type", type, EFstrType)
-		groups = feature_groups(model.columns.columns, fitted.n_features)
-		if kind is EFstrType.Interaction:
-			return split_interactions(model, fitted.n_features)
-		if data is None:
-			if kind in (EFstrType.PredictionValuesChange, EFstrType.FeatureImportance):
-				return prediction_changes(model, model.leaf_weights(), fitted.n_features)
-			raise ValueError(f"{kind.name} needs data")
-
-		explained, has_labels = self._explained(data, sample_weight, baseline)
-		if kind in (EFstrType.LossFunctionChange, EFstrType.SageValues) and not has_labels:
-			raise ValueError(f"{kind.name} needs data=(X, y) with the targets")
-
-		match kind:
-			case EFstrType.LossFunctionChange:
-				return loss_changes(model, explained, groups, metric_of_loss(fitted.task))
-			case EFstrType.PredictionDiff:
-				if len(explained.samples) != 2 or fitted.categorical or fitted.task.n_outputs > 1:
-					raise ValueError(
-						"PredictionDiff needs two samples, and a model with one output and "
-						"without categorical features"
-					)
-				return prediction_difference(model, explained.samples)
-			case EFstrType.SageValues:
-				return sage_values(
-					model,
-					explained,
-					metric_of_loss(fitted.task),
-					n_rounds=as_integer("sage_n_samples", sage_n_samples, low=1),
-					batch_size=as_integer("sage_batch_size", sage_batch_size, low=1),
-					stops_early=as_flag("sage_detect_convergence", sage_detect_convergence),
-					rng=np.random.default_rng(fitted.params.random_seed),
-				)
-			case EFstrType.ShapValues | EFstrType.ShapInteractionValues:
-				check_choice("shap_mode", shap_mode, ("Auto", "UsePreCalc", "NoPreCalc"))
-				way = as_member("shap_calc_type", shap_calc_type, EShapCalcType)
-				if kind is EFstrType.ShapValues:
-					found = self._shap_values(
-						explained, groups, way, model_output, reference_data, has_labels
-					)
-				elif way is not EShapCalcType.Regular or reference_data is not None:
-					raise ValueError(
-						"Only 'Regular' SHAP without reference_data is supported for "
-						"ShapInteractionValues"
-					)
-				else:
-					found = feature_interactions(model, explained.samples, groups)
-					found = self._chosen(found, interaction_indices)
-				return found[:, 0] if fitted.task.n_outputs == 1 else found
-
-		return prediction_changes(
-			model,
-			model.leaf_covers(explained.samples, explained.targets.weights),
-			fitted.n_features,
+		arguments = ImportanceArguments(
+			data=data,
+			sample_weight=sample_weight,
+			baseline=baseline,
+			shap_mode=shap_mode,
+			model_output=model_output,
+			interaction_indices=interaction_indices,
+			shap_calc_type=shap_calc_type,
+			reference_data=reference_data,
+			sage_n_samples=sage_n_samples,
+			sage_batch_size=sage_batch_size,
+			sage_detect_convergence=sage_detect_convergence,
 		)
 
-	def _explained(
-		self, data: Data, sample_weight: ArrayLike | None, baseline: ArrayLike | None
-	) -> tuple[TrainingData, bool]:
-		"""Samples to explain with all that is given of them, and whether that has the targets."""
-		fitted = self._checked()
-		X, y = data if isinstance(data, tuple) else (data, None)
-		samples, _ = self._new_samples(X)
-		n_samples, multipliers = len(samples), fitted.multipliers
-		if y is None:
-			targets, multipliers = np.zeros((n_samples, fitted.task.n_targets)), None
-		else:
-			targets = fitted.convert(y, n_samples)
-		if targets.shape[1] != fitted.task.n_targets:
-			raise ValueError(f"Expected {fitted.task.n_targets} targets, got {targets.shape[1]}")
-
-		found = training_data(
-			samples,
-			targets,
-			as_weights(sample_weight, n_samples),
-			multipliers,
-			as_baseline(baseline, n_samples, fitted.task.n_outputs),
-		)
-
-		return found, y is not None
-
-	def _shap_values(
-		self,
-		explained: TrainingData,
-		groups: FeatureGroups,
-		way: EShapCalcType,
-		model_output: str,
-		reference_data: Data | None,
-		has_labels: bool,
-	) -> np.ndarray:
-		"""Contributions of the features to each output of each sample, and last their base."""
-		fitted = self._checked()
-		model, samples = fitted.model, explained.samples
-		check_choice("model_output", model_output, ("Raw", "Probability", "LossFunction"))
-		if model_output != "Raw" and reference_data is None:
-			raise ValueError(f"model_output={model_output!r} needs reference_data")
-
-		if reference_data is None:
-			found = group_contributions(model, samples, groups, way)
-		else:
-			reference = self._explained(reference_data, None, None)[0].samples
-			match model_output:
-				case "Raw":
-					found = contributions_against(model, samples, reference, groups)
-				case "Probability":
-					if fitted.classes is None:
-						raise ValueError("Probabilities need a model that classifies")
-					found = rescaled_contributions(
-						model, samples, reference, groups, partial(chances, loss=fitted.loss_name)
-					)
-				case _:
-					if not has_labels or fitted.task.n_outputs > 1:
-						raise ValueError(
-							"model_output='LossFunction' needs data=(X, y) with the targets, and "
-							"a model with one output"
-						)
-					loss = partial(metric_of_loss(fitted.task).of_each, explained.targets.y)
-					found = rescaled_contributions(model, samples, reference, groups, loss)
-
-		found = by_feature(found, groups)
-
-		# The other output is not a prediction but the logarithm of its deviation.
-		return found[:, :1] if fitted.loss_name == "RMSEWithUncertainty" else found
-
-	def _chosen(self, found: np.ndarray, indices: list[int | str] | None) -> np.ndarray:
-		"""Interactions of all the features, or of only the two that are given."""
-		if indices is None:
-			return found
-		if not isinstance(indices, list) or len(indices) != 2:
-			raise ValueError(f"interaction_indices must be a list of two features, got {indices!r}")
-
-		names, last = self._checked().names, found.shape[-1] - 1
-		pair = []
-		for given in indices:
-			if isinstance(given, str) and given not in names:
-				raise ValueError(f"No feature is named {given!r}")
-			number = names.index(given) if isinstance(given, str) else given
-			pair.append(as_integer("interaction_indices", number, low=0, high=last - 1))
-
-		kept = [*dict.fromkeys(pair), last]
-		chosen = found[:, :, kept][:, :, :, kept]
-		if len(kept) == 3:
-			chosen[:, :, [0, 1], [0, 1]] = 0
-
-		return chosen
+		return feature_importance(self._checked(), type, arguments)
 
 	def _fit(
 		self,
@@ -548,40 +388,40 @@ class CatBoostBase(Estimator):
 		weights = as_weights(sample_weight, len(samples))
 
 		grouping = grouping or GroupArguments()
-		groups = as_groups("group_id", grouping.group_id, len(samples))
-		group_weights = as_group_weights(grouping.group_weight, groups)
-		if weights is not None and group_weights is not None:
-			raise ValueError("Only one of sample_weight and group_weight may be given")
-
+		grouped = group_data(grouping, len(samples))
 		labels = self._labels(y, len(samples), weights, given)
 		weighted = weights is not None or labels.multipliers is not None
 		objective = _objective(labels, weighted=weighted)
 		data = training_data(
 			samples,
 			labels.targets,
-			weights if group_weights is None else group_weights,
+			weights,
 			labels.multipliers,
 			as_baseline(baseline, len(samples), objective.n_outputs),
-			groups,
+			grouped,
 		)
 
-		held, eval_sets = hold_out(given), evaluation_pairs(eval_set)
-		if held.fraction and eval_sets:
-			raise ValueError("Both eval_fraction and eval_set specified")
-		if baseline is not None and eval_sets:
-			raise ValueError("Baseline should be provided for all the sets or for none of them")
-
-		eval_ids = eval_group_ids(
-			grouping.eval_group_id, several=isinstance(eval_set, list), n_sets=len(eval_sets)
-		)
-		others = evaluation_sets(eval_sets, eval_ids, labels, categorical, samples.n_features)
-		loss_name = labels.loss.name if isinstance(labels.loss, Description) else None
-
+		held = hold_out(given)
+		others = _evaluated(held, eval_set, grouping.eval_group_id, labels, samples, data)
 		if held.fraction:
-			by_class = labels.classes is not None and loss_name not in PROBABILITY
-			strata = labels.targets[:, 0] if by_class and labels.targets.shape[1] == 1 else None
-			chosen = held_rows(held, data.targets, strata)
+			chosen = held_rows(held, data.targets, _strata(labels))
 			data, others = data.rows(~chosen), {"validation": data.rows(chosen)}
+		rng = np.random.default_rng(held.random_seed)
+		data, others = _with_targets(lambda rows: objective.prepared(rows, rng), data, others)
+
+		task = Task(
+			labels.loss,
+			_measure(labels.loss, [part.targets for part in (data, *others.values())]),
+			objective.n_outputs,
+			labels.targets.shape[1],
+			labels.classes is not None,
+			weighted,
+			data.targets.groups is not None,
+		)
+		metrics = metrics_for(task, given.get("eval_metric"), given.get("custom_metric"))
+		limit = metrics.max_pairs
+		if limit is not None:
+			data, others = _with_targets(lambda rows: with_pairs(rows, limit, rng), data, others)
 
 		first = next(iter(others.values()), None)
 		kind = DataKind(
@@ -590,30 +430,19 @@ class CatBoostBase(Estimator):
 			has_baseline=baseline is not None,
 			has_eval=first is not None,
 			eval_varies=first is not None and not _is_constant(first.targets.y).all(),
-			has_groups=groups is not None,
+			has_groups=grouped.groups is not None,
 		)
 		params = resolve(given, labels.loss, kind)
+		# Given pairs tell what to learn even if the labels do not.
+		taught_by_pairs = objective.reads_pairs and grouped.pairs is not None
+		_check_labels(labels, data, varied=not taught_by_pairs and not params.allow_const_label)
 
-		if loss_name is not None:
-			check_targets(loss_name, data.targets.y)
-
-		if _is_constant(data.targets.y).any() and not params.allow_const_label:
-			raise ValueError("All train targets are equal")
-
-		task = Task(
-			labels.loss,
-			objective.n_outputs,
-			data.targets.y.shape[1],
-			labels.classes is not None,
-			weighted,
-		)
-		metrics = metrics_for(task, given.get("eval_metric"), given.get("custom_metric"))
 		self.n_features_in_ = samples.n_features
 		result = train(data, others, params, objective, metrics)
 		self._fitted = Fitted(
 			result.model,
 			params,
-			loss_name,
+			labels.loss_name,
 			task,
 			labels.convert,
 			labels.classes,
@@ -658,30 +487,11 @@ class CatBoostBase(Estimator):
 
 		return self._fitted
 
-	def _new_samples(self, data: ArrayLike) -> tuple[Samples, bool]:
-		"""Samples to predict, and whether they are a single one that was given as a row."""
-		fitted = self._checked()
-		table = as_table(data, one_row=True)
-		samples = as_samples(table, fitted.categorical)
-		if samples.n_features != fitted.n_features:
-			raise ValueError(f"Expected {fitted.n_features} features, got {samples.n_features}")
-		fitted.model.bins.check(samples)
-
-		return samples, np.ndim(data) == 1
-
-	def _tree_range(self, start: int, stop: int) -> tuple[int, int]:
-		n_trees = self._checked().model.ensemble.n_rounds
-		stop = stop or n_trees
-		if not 0 <= start < stop <= n_trees:
-			raise ValueError(f"Empty or invalid tree range [{start}, {stop}) of {n_trees} trees")
-
-		return start, stop
-
 	def _predict(
 		self, data: ArrayLike, prediction_type: str, ntree_start: int, ntree_end: int
 	) -> np.ndarray:
-		samples, one_row = self._new_samples(data)
-		start, stop = self._tree_range(ntree_start, ntree_end)
+		samples, one_row = self._checked().new_samples(data)
+		start, stop = self._checked().tree_range(ntree_start, ntree_end)
 		found = self._converted(self._checked().model.raw(samples, start, stop), prediction_type)
 
 		return found[0] if one_row else found
@@ -695,8 +505,8 @@ class CatBoostBase(Estimator):
 		eval_period: int,
 	) -> Iterator[np.ndarray]:
 		model = self._checked().model
-		samples, one_row = self._new_samples(data)
-		start, stop = self._tree_range(ntree_start, ntree_end)
+		samples, one_row = self._checked().new_samples(data)
+		start, stop = self._checked().tree_range(ntree_start, ntree_end)
 		if eval_period < 1:
 			raise ValueError(f"eval_period must be at least 1, got {eval_period}")
 
@@ -719,9 +529,67 @@ class CatBoostBase(Estimator):
 def _objective(labels: Labels, *, weighted: bool) -> Objective:
 	loss, n_targets = labels.loss, labels.targets.shape[1]
 	if isinstance(loss, Description):
+		if is_ranking(loss.name):
+			return ranking_objective_for(loss)
 		return objective_for(loss, n_targets, labels.n_outputs)
 
 	return CustomObjective(loss, labels.n_outputs, weighted=weighted)
+
+
+def _evaluated(
+	held: HoldOut,
+	eval_set: EvalSets | None,
+	eval_group_id: ArrayLike | None,
+	labels: Labels,
+	samples: Samples,
+	data: TrainingData,
+) -> dict[str, TrainingData]:
+	"""Sets that were given to evaluate the model, by their names."""
+	pairs = evaluation_pairs(eval_set)
+	if held.fraction and pairs:
+		raise ValueError("Both eval_fraction and eval_set specified")
+	if data.baseline is not None and pairs:
+		raise ValueError("Baseline should be provided for all the sets or for none of them")
+
+	group_ids = eval_group_ids(eval_group_id, several=isinstance(eval_set, list), n_sets=len(pairs))
+
+	return evaluation_sets(pairs, group_ids, labels, tuple(samples.categories), samples.n_features)
+
+
+def _strata(labels: Labels) -> np.ndarray | None:
+	"""Class of each sample if every class must be held out alike."""
+	by_class = labels.classes is not None and labels.loss_name not in PROBABILITY
+
+	return labels.targets[:, 0] if by_class and labels.targets.shape[1] == 1 else None
+
+
+def _check_labels(labels: Labels, data: TrainingData, *, varied: bool) -> None:
+	"""Raise an error if the loss can't take the targets, or if they had to be ``varied``."""
+	if labels.loss_name is not None:
+		check_targets(labels.loss_name, data.targets.y)
+	if varied and _is_constant(data.targets.y).any():
+		raise ValueError("All train targets are equal")
+
+
+def _with_targets(
+	change: Callable[[TargetRows], TargetRows], data: TrainingData, others: dict[str, TrainingData]
+) -> tuple[TrainingData, dict[str, TrainingData]]:
+	"""The ``data`` and the ``others`` after a ``change`` of the targets of each."""
+	data = replace(data, targets=change(data.targets))
+
+	return data, {
+		name: replace(other, targets=change(other.targets)) for name, other in others.items()
+	}
+
+
+def _measure(loss: Description | object, targets: list[TargetRows]) -> Description | None:
+	"""Metric that stands for the ``loss``, which may depend on the targets of all the sets."""
+	if not isinstance(loss, Description):
+		return None
+
+	by_chance = all(((rows.y >= 0) & (rows.y <= 1)).all() for rows in targets)
+
+	return loss_metric(loss, by_chance=by_chance)
 
 
 def _is_constant(targets: np.ndarray) -> np.ndarray:

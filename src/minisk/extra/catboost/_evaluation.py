@@ -6,17 +6,12 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk.extra.catboost._data import (
-	TargetRows,
-	TrainingData,
-	as_samples,
-	as_table,
-	training_data,
-)
+from minisk.extra.catboost._data import TrainingData, as_samples, as_table, training_data
 from minisk.extra.catboost._group_data import as_groups
 from minisk.extra.catboost._labels import Labels
 from minisk.extra.catboost._metrics import Metrics
 from minisk.extra.catboost._parameters import CatBoostParams
+from minisk.extra.catboost._target_rows import GroupData, TargetRows
 
 type EvalSets = tuple[ArrayLike, ArrayLike] | list[tuple[ArrayLike, ArrayLike]]
 type EvalMetric = str | object
@@ -141,7 +136,9 @@ def evaluation_sets(
 			)
 
 		groups = as_groups("eval_group_id", group_id, len(samples))
-		found[name] = training_data(samples, targets, None, labels.multipliers, None, groups)
+		found[name] = training_data(
+			samples, targets, None, labels.multipliers, None, GroupData(groups)
+		)
 
 	return found
 

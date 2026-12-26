@@ -54,7 +54,7 @@ class XGBObjective:
 
 	def base_score(self, targets: np.ndarray, weights: np.ndarray, *, weighted: bool) -> np.ndarray:
 		"""Estimated starting prediction of each output, in the space of predictions."""
-		return _weighted_means(targets, self._scaled(targets, weights))
+		return self._scaled_means(targets, weights)
 
 	def link(self, scores: np.ndarray) -> np.ndarray:
 		"""Raw scores that give the predictions ``scores``."""
@@ -67,12 +67,13 @@ class XGBObjective:
 		"""Predictions given by the raw scores."""
 		return margins
 
-	def _scaled(self, targets: np.ndarray, weights: np.ndarray) -> np.ndarray:
-		"""Weights with the positive samples scaled by ``scale_pos_weight``, one per sample."""
+	def _scaled_means(self, targets: np.ndarray, weights: np.ndarray) -> np.ndarray:
 		if self.scale_pos_weight == 1:
-			return weights
+			return _weighted_means(targets, weights)
 
-		return np.where(targets[:, 0] == 1, weights * self.scale_pos_weight, weights)
+		scales = self._scale_columns(targets, weights)
+
+		return (scales * targets).sum(axis=0) / scales.sum(axis=0)
 
 	def _weighted(
 		self, gradients: np.ndarray, hessians: np.ndarray, targets: np.ndarray, weights: np.ndarray
@@ -82,6 +83,7 @@ class XGBObjective:
 		return gradients * scales, hessians * scales
 
 	def _scale_columns(self, targets: np.ndarray, weights: np.ndarray) -> np.ndarray:
+		"""Weights of each output, where ``scale_pos_weight`` scales those of the positives."""
 		if self.scale_pos_weight == 1:
 			return weights[:, np.newaxis]
 
@@ -184,7 +186,7 @@ class LogisticObjective(_FromLoss):
 			return _weighted_means(targets, weights)
 
 		# One Newton step from a probability of one half.
-		step = 4 * (_weighted_means(targets, self._scaled(targets, weights)) - 0.5)
+		step = 4 * (self._scaled_means(targets, weights) - 0.5)
 
 		return step if self.raw else sigmoid(step)
 
@@ -281,9 +283,9 @@ class GammaObjective(_FromLoss, _LogLinked):
 			return _weighted_means(targets, weights)
 
 		# One Newton step from a raw score of 0.
-		scaled = self._scaled(targets, weights)[:, np.newaxis]
+		scales = self._scale_columns(targets, weights)
 
-		return np.exp((scaled * (targets - 1)).sum(axis=0) / (scaled * targets).sum(axis=0))
+		return np.exp((scales * (targets - 1)).sum(axis=0) / (scales * targets).sum(axis=0))
 
 
 class TweedieObjective(_FromLoss, _LogLinked):
@@ -397,10 +399,10 @@ class QuantileObjective(_AdaptiveObjective):
 
 	def n_outputs(self, targets: np.ndarray) -> int:
 		"""Number of raw scores of each sample."""
-		if len(self.alphas) > 1 and targets.shape[1] > 1:
-			raise ValueError("Several quantiles need a target with a single column")
+		if targets.shape[1] > 1:
+			raise ValueError("Multi-target is not yet supported by the quantile loss")
 
-		return max(len(self.alphas), targets.shape[1])
+		return len(self.alphas)
 
 	def gradients(
 		self, targets: np.ndarray, margins: np.ndarray, weights: np.ndarray
@@ -411,18 +413,17 @@ class QuantileObjective(_AdaptiveObjective):
 	def base_score(self, targets: np.ndarray, weights: np.ndarray, *, weighted: bool) -> np.ndarray:
 		"""Estimated starting prediction of each output, in the space of predictions."""
 		columns = np.broadcast_to(targets, (len(targets), self.n_outputs(targets)))
-		alphas = np.broadcast_to(self.alphas, columns.shape[1])
 
 		if not weighted:
 			return np.array(
 				[
 					np.quantile(column, alpha, method="weibull")
-					for column, alpha in zip(columns.T, alphas, strict=True)
+					for column, alpha in zip(columns.T, self.alphas, strict=True)
 				]
 			)
 
 		scores = []
-		for column, alpha in zip(columns.T, alphas, strict=True):
+		for column, alpha in zip(columns.T, self.alphas, strict=True):
 			order = np.argsort(column, kind="stable")
 			cumulative = np.cumsum(weights[order])
 			scores.append(column[order][np.argmax(cumulative >= alpha * cumulative[-1])])

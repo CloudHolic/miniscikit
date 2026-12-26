@@ -4,6 +4,7 @@ import numpy as np
 
 from minisk._boosting.gradient_sampling import capped_chances
 from minisk._ranking.groups import Groups
+from minisk._ranking.pairs import Pairs
 from minisk.extra.catboost._parameters import CatBoostParams
 
 
@@ -33,6 +34,13 @@ class RowSampler:
 			return self._multipliers(n_rows)
 
 		return self._multipliers(len(self.groups))[self.groups.codes]
+
+	def draw_pairs(self, pairs: Pairs) -> np.ndarray:
+		"""Multiplier of each of the ``pairs``, drawn one by one or along with their groups."""
+		if self.groups is None:
+			return self._multipliers(len(pairs))
+
+		return self._multipliers(len(self.groups))[self.groups.codes[pairs.winners]]
 
 	def remember(self, values: np.ndarray) -> None:
 		"""Take note of the leaf ``values`` of the last tree, which stand for the gradients."""

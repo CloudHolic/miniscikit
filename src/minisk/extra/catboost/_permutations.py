@@ -14,7 +14,8 @@ def row_orders(
 ) -> tuple[list[np.ndarray], np.ndarray]:
 	"""Orders by which the structures of the trees are chosen, and one that gives the leaves."""
 	if params.has_time:
-		given = np.arange(n_rows)
+		# The rows of a group that pairs connect need not be neighbors.
+		given = np.arange(n_rows) if groups is None else np.argsort(groups.codes, kind="stable")
 		return [given], given
 
 	if groups is not None:

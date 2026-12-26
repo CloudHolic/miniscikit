@@ -30,6 +30,11 @@ class Labels:
 	# Factor of the weights of the samples of each class.
 	multipliers: np.ndarray | None = None
 
+	@property
+	def loss_name(self) -> str | None:
+		"""Name of the loss, or None if the user defined it."""
+		return self.loss.name if isinstance(self.loss, Description) else None
+
 
 @dataclass(frozen=True)
 class Classes:

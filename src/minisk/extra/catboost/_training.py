@@ -15,15 +15,13 @@ from minisk.extra.catboost._candidates import (
 	categorical_uses,
 	plain_blocks,
 )
-from minisk.extra.catboost._columns import (
-	ModelColumns,
-)
-from minisk.extra.catboost._ctrs import CtrTables, OrderedCtrs, TrainingCtrs
+from minisk.extra.catboost._columns import ModelColumns
+from minisk.extra.catboost._ctrs import CtrTables, TrainingCtrs
 from minisk.extra.catboost._data import TrainingData
 from minisk.extra.catboost._descriptions import Description
 from minisk.extra.catboost._evaluation import Evaluation, History, ScoredSet
-from minisk.extra.catboost._evidence import TreeEvidence, own_gradients
-from minisk.extra.catboost._folds import Segment, ordered_fold, whole_fold
+from minisk.extra.catboost._evidence import PairTreeEvidence, TreeEvidence, own_gradients
+from minisk.extra.catboost._folds import Segment, training_folds
 from minisk.extra.catboost._growth import CatBoostGrowthRules
 from minisk.extra.catboost._leaf_estimation import LeafRule, LeafSamples, estimate, leaf_sums
 from minisk.extra.catboost._metrics import Metrics
@@ -34,10 +32,12 @@ from minisk.extra.catboost._objectives import Objective
 from minisk.extra.catboost._parameters import CatBoostParams
 from minisk.extra.catboost._penalties import Selection
 from minisk.extra.catboost._permutations import row_orders
+from minisk.extra.catboost._question_scorers import PairScorer, QuestionScorer
 from minisk.extra.catboost._row_values import row_values
 from minisk.extra.catboost._sampling import RowSampler
-from minisk.extra.catboost._splits import NodeSearch, QuestionScorer, SymmetricSearch
+from minisk.extra.catboost._splits import NodeSearch, SymmetricSearch
 from minisk.extra.catboost._target_classes import TargetClasses
+from minisk.extra.catboost._target_rows import pairs_of
 from minisk.extra.catboost._trained_model import TrainedModel
 
 
@@ -105,25 +105,11 @@ class _Training:
 		raw = data.start(base)
 		last = np.arange(n_rows)
 		orders = [last]
-		ordered = params.boosting_type == "Ordered"
-		if ordered or rules.need_order:
+		if params.boosting_type == "Ordered" or rules.need_order:
 			orders, last = row_orders(n_rows, data.targets.groups, params, self.rng)
-		self.averaging = whole_fold(OrderedCtrs(self.ctrs, last), raw)
-		if ordered:
-			self.folds = [
-				ordered_fold(
-					OrderedCtrs(self.ctrs, order),
-					raw,
-					params.fold_len_multiplier,
-					data.targets.groups,
-				)
-				for order in orders
-			]
-		else:
-			self.folds = [
-				self.averaging if order is last else whole_fold(OrderedCtrs(self.ctrs, order), raw)
-				for order in orders
-			]
+		self.folds, self.averaging = training_folds(
+			self.ctrs, orders, last, data.targets, raw, params
+		)
 		self.pools = [
 			QuestionPool(plain, CtrQuestions(rules, fold.ctrs), params.rsm, self.rng)
 			for fold in self.folds
@@ -231,29 +217,46 @@ class _Training:
 
 	def _structure(self, order: int, columns: ModelColumns, index: int) -> Tree:
 		"""Tree of questions chosen by the gradients of the fold in this ``order``."""
-		params, data = self.params, self.data
+		params, objective = self.params, self.objective
 		fold, pool = self.folds[order], self.pools[order]
 		pool.ctrs.forget_combinations()
+		drawn = [
+			objective.drawn(segment.targets, segment.raw, self.rng) for segment in fold.segments
+		]
 		gradients = [
-			self.objective.gradients(data.targets.rows(segment.rows), segment.raw)
-			for segment in fold.segments
+			objective.gradients(targets, segment.raw)
+			for targets, segment in zip(drawn, fold.segments, strict=True)
+		]
+		symmetric = params.grow_policy == "SymmetricTree"
+		weights = [
+			objective.divisors(targets) if symmetric else targets.weights for targets in drawn
 		]
 		noise = score_noise(params, own_gradients(fold, gradients), index, self.rng)
+		draws_by_level = params.sampling_frequency == "PerTreeLevel"
+		n_rows = len(self.data.samples)
+		if objective.joins_leaves:
+			pairs = pairs_of(drawn[0])
+			joint = PairTreeEvidence(
+				gradients[0], pairs, self.sampler, draws_by_level=draws_by_level
+			)
+			by_pairs = PairScorer(params.l2_leaf_reg, noise)
+			search = SymmetricSearch(pool, joint, by_pairs, self.selection, columns)
+			return grow_oblivious(search, n_rows, params.depth)
+
 		evidence = TreeEvidence(
 			fold,
 			gradients,
-			data.targets.weights,
+			weights,
 			params.l2_leaf_reg,
 			self.sampler,
-			draws_by_level=params.sampling_frequency == "PerTreeLevel",
+			draws_by_level=draws_by_level,
 		)
 		scorer = QuestionScorer(params.score_function, params.monotone_constraints, noise)
-		n_rows = len(data.samples)
-		if params.grow_policy == "SymmetricTree":
+		if symmetric:
 			search = SymmetricSearch(pool, evidence, scorer, self.selection, columns)
 			return grow_oblivious(search, n_rows, params.depth)
 
-		rules = CatBoostGrowthRules(params, pool, self.selection, columns, self.objective.n_outputs)
+		rules = CatBoostGrowthRules(params, pool, self.selection, columns, objective.n_outputs)
 		nodes = NodeSearch(pool.blocks, evidence, scorer, columns)
 
 		return grow_greedy(nodes, np.arange(n_rows), rules, self.rng)[0]
@@ -276,14 +279,15 @@ class _Training:
 			False,
 			langevin_deviation(params),
 			params.l2_leaf_reg * float(self.data.targets.weights.mean()),
+			self.objective.centers_leaves,
+			params.l2_leaf_reg if self.objective.joins_leaves else None,
 		)
 
 	def _update(
 		self, segment: Segment, leaves: np.ndarray, n_leaves: int, rule: LeafRule
 	) -> np.ndarray:
 		"""Values for the ``segment``, by leaf or by row, which change its raw scores."""
-		params, n_body = self.params, segment.body
-		targets = self.data.targets.rows(segment.rows)
+		params, n_body, targets = self.params, segment.body, segment.targets
 		weights = targets.weights
 		# Values that follow monotone features are regularized alike in every segment.
 		l2 = rule.noise_l2
@@ -291,7 +295,8 @@ class _Training:
 			l2 = params.l2_leaf_reg * float(weights[:n_body].mean())
 
 		def part(rows: slice, l2: float | np.ndarray) -> LeafSamples:
-			return LeafSamples(targets.rows(rows), segment.raw[rows], leaves[rows], n_leaves, l2)
+			inside = targets if n_body == len(targets) else targets.rows(rows)
+			return LeafSamples(inside, segment.raw[rows], leaves[rows], n_leaves, l2)
 
 		body, rest = part(slice(n_body), l2), slice(n_body, None)
 		has_columns = self.objective.n_outputs > 1 or targets.y.shape[1] > 1
@@ -303,7 +308,8 @@ class _Training:
 			values = row_values(self.objective, body, part(rest, tail_l2), rule, self.rng)
 			segment.raw += params.learning_rate * values
 		else:
-			rule = replace(rule, fits_steps=n_body < len(targets))
+			if n_body < len(targets):
+				rule = replace(rule, fits_steps=True, centers=False)
 			values = estimate(self.objective, body, rule, self.rng)
 			segment.raw += params.learning_rate * values[leaves]
 

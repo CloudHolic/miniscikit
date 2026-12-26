@@ -21,12 +21,47 @@ class Pairs:
 		"""Score of the winner of each pair above that of the loser."""
 		return scores[self.winners] - scores[self.losers]
 
+	def by_place(self, places: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+		"""Row of each pair that comes first, and the one that comes after it."""
+		loses_ahead = self.gaps(places) > 0
 
-def top_pairs(groups: Groups, labels: np.ndarray, order: np.ndarray, top: float) -> Pairs:
-	"""Pairs of each of the first ``top`` rows of each group with every row after it."""
+		return (
+			np.where(loses_ahead, self.losers, self.winners),
+			np.where(loses_ahead, self.winners, self.losers),
+		)
+
+
+@dataclass(frozen=True)
+class WeightedPairs(Pairs):
+	"""Pairs that do not all count alike."""
+
+	weights: np.ndarray
+
+	def merged(self, n_rows: int) -> WeightedPairs:
+		"""The pairs without repeated ones, whose weights are added up."""
+		places, numbers = np.unique(self.winners * n_rows + self.losers, return_inverse=True)
+
+		return WeightedPairs(*np.divmod(places, n_rows), np.bincount(numbers, self.weights))
+
+	def rows(self, chosen: np.ndarray | slice, n_rows: int) -> WeightedPairs:
+		"""Pairs of the ``chosen`` ones of the rows, numbered by their places among them."""
+		kept = np.arange(n_rows)[chosen]
+		places = np.full(n_rows, -1)
+		places[kept] = np.arange(len(kept))
+		winners, losers = places[self.winners], places[self.losers]
+		inside = (winners >= 0) & (losers >= 0)
+
+		return WeightedPairs(winners[inside], losers[inside], self.weights[inside])
+
+
+def top_pairs(
+	groups: Groups, labels: np.ndarray, order: np.ndarray, top: float, reach: float = np.inf
+) -> Pairs:
+	"""Pairs of each of the first ``top`` rows of each group with the ``reach`` rows after it."""
 	places = np.arange(len(order)) - np.repeat(groups.starts, groups.sizes)
 	ahead = np.flatnonzero(places < top)
 	n_after = np.repeat(groups.sizes, groups.sizes)[ahead] - places[ahead] - 1
+	n_after = np.minimum(n_after, reach).astype(np.intp)
 	steps = np.arange(n_after.sum()) - np.repeat(np.cumsum(n_after) - n_after, n_after)
 	ahead = np.repeat(ahead, n_after)
 

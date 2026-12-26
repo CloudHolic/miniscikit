@@ -6,15 +6,20 @@ from typing import Any, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk.extra.catboost._data import as_targets
+from minisk._core.inputs import as_integer
+from minisk.extra.catboost._data import as_targets, training_data
 from minisk.extra.catboost._descriptions import Description, loss_of
 from minisk.extra.catboost._evaluation import EvalMetric, EvalSets
+from minisk.extra.catboost._explanations import Data, ImportanceArguments, feature_importance
 from minisk.extra.catboost._feature_settings import PerFeature
-from minisk.extra.catboost._group_data import GroupArguments
+from minisk.extra.catboost._group_data import GroupArguments, group_data
+from minisk.extra.catboost._importance import EFstrType
 from minisk.extra.catboost._labels import Labels, check_single_target
 from minisk.extra.catboost._loss_traits import LOSSES
 from minisk.extra.catboost._model import CatBoostBase
 from minisk.extra.catboost._parameters import given_parameters
+from minisk.extra.catboost._ranking_metrics import ranking_metric_for
+from minisk.extra.catboost._shap import EShapCalcType
 
 USABLE = [
 	name for name, traits in LOSSES.items() if not traits.classifies and not traits.multiple_targets
@@ -72,8 +77,8 @@ class CatBoostRanker(CatBoostBase):
 		bootstrap_type: str | None = None,
 		subsample: float | None = None,
 		mvs_reg: float | None = None,
-		sampling_unit: str | None = None,
 		sampling_frequency: str | None = None,
+		sampling_unit: str | None = None,
 		max_depth: int | None = None,
 		n_estimators: int | None = None,
 		num_boost_round: int | None = None,
@@ -116,8 +121,11 @@ class CatBoostRanker(CatBoostBase):
 		group_id: ArrayLike | None = None,
 		cat_features: list[int] | np.ndarray | None = None,
 		*,
+		pairs: ArrayLike | None = None,
 		sample_weight: ArrayLike | None = None,
 		group_weight: ArrayLike | None = None,
+		subgroup_id: ArrayLike | None = None,
+		pairs_weight: ArrayLike | None = None,
 		baseline: ArrayLike | None = None,
 		use_best_model: bool | None = None,
 		eval_set: EvalSets | None = None,
@@ -131,7 +139,9 @@ class CatBoostRanker(CatBoostBase):
 			"metric_period": metric_period,
 			"early_stopping_rounds": early_stopping_rounds,
 		}
-		grouping = GroupArguments(group_id, group_weight, eval_group_id)
+		grouping = GroupArguments(
+			group_id, group_weight, eval_group_id, pairs, pairs_weight, subgroup_id
+		)
 
 		return self._fit(X, y, cat_features, sample_weight, baseline, eval_set, settings, grouping)
 
@@ -144,6 +154,75 @@ class CatBoostRanker(CatBoostBase):
 	) -> Iterator[np.ndarray]:
 		"""Raw scores of the trees from ``ntree_start`` on, after every ``eval_period`` more."""
 		return self._staged(X, "RawFormulaVal", ntree_start, ntree_end, eval_period)
+
+	def score(
+		self,
+		X: ArrayLike,
+		y: ArrayLike | None = None,
+		group_id: ArrayLike | None = None,
+		top: int | None = None,
+		type: str | None = None,
+		denominator: str | None = None,
+		group_weight: ArrayLike | None = None,
+	) -> float:
+		"""NDCG of the order in which the samples are ranked."""
+		if y is None:
+			raise ValueError("y must be initialized.")
+		if group_id is None:
+			raise ValueError(
+				"group_id must be initialized. If groups are not expected, pass an array of zeros"
+			)
+
+		given = {
+			"top": None if top is None else str(as_integer("top", top)),
+			"type": type,
+			"denominator": denominator,
+		}
+		metric = ranking_metric_for(Description("NDCG", {}).with_options(**given))
+		fitted = self._checked()
+		samples, _ = fitted.new_samples(X)
+		targets = as_targets(y, len(samples))
+		check_single_target(targets)
+		grouped = group_data(GroupArguments(group_id, group_weight), len(samples))
+		rows = training_data(samples, targets, None, None, None, grouped).targets
+
+		return metric(rows, fitted.model.raw(samples, 0, fitted.n_trees))
+
+	def get_feature_importance(
+		self,
+		data: Data | None = None,
+		type: EFstrType | str = EFstrType.FeatureImportance,
+		*,
+		group_id: ArrayLike | None = None,
+		group_weight: ArrayLike | None = None,
+		sample_weight: ArrayLike | None = None,
+		baseline: ArrayLike | None = None,
+		shap_mode: str = "Auto",
+		model_output: str = "Raw",
+		interaction_indices: list[int | str] | None = None,
+		shap_calc_type: EShapCalcType | str = "Regular",
+		reference_data: Data | None = None,
+		sage_n_samples: int = 128,
+		sage_batch_size: int = 512,
+		sage_detect_convergence: bool = True,
+	) -> np.ndarray:
+		"""Importance of the features, for the whole model or for each of the samples."""
+		arguments = ImportanceArguments(
+			data=data,
+			sample_weight=sample_weight,
+			baseline=baseline,
+			shap_mode=shap_mode,
+			model_output=model_output,
+			interaction_indices=interaction_indices,
+			shap_calc_type=shap_calc_type,
+			reference_data=reference_data,
+			sage_n_samples=sage_n_samples,
+			sage_batch_size=sage_batch_size,
+			sage_detect_convergence=sage_detect_convergence,
+			grouping=GroupArguments(group_id, group_weight),
+		)
+
+		return feature_importance(self._checked(), type, arguments)
 
 	def _labels(
 		self,

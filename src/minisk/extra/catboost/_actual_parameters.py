@@ -21,16 +21,20 @@ PER_FEATURE = {
 FOR_CATEGORIES = (
 	*("one_hot_max_size", "max_ctr_complexity", "simple_ctr", "combinations_ctr"),
 	*("per_feature_ctr", "counter_calc_method", "ctr_leaf_count_limit", "store_all_simple_ctr"),
-	*("ctr_target_border_count", "fold_permutation_block", "has_time"),
+	"ctr_target_border_count",
 )
+FOR_ORDERS = ("fold_permutation_block", "has_time")
 # Parameters that say how to train but nothing of the model, which are never listed.
 UNLISTED = ("allow_const_label", "metric_period", "sampling_unit")
+# Losses whose hints are not passed on to the metric that stands for them.
+WITHOUT_HINTS = ("YetiRank", "YetiRankPairwise", "StochasticFilter")
 # Number that stands for no limit.
 NO_LIMIT = 2**64 - 1
 
 
 def actual_parameters(
 	params: CatBoostParams,
+	measure: Description | None,
 	given: Mapping[str, Any],
 	categorical: tuple[int, ...],
 	classes: np.ndarray | None,
@@ -48,6 +52,8 @@ def actual_parameters(
 	values["ignored_features"] = np.flatnonzero(params.ignored_features).tolist()
 	loss = params.loss_function
 	name = loss.name if isinstance(loss, Description) else None
+	if measure is not None and name in WITHOUT_HINTS:
+		measure = measure.with_options(hints=None)
 	n_borders = len(classes) - 1 if name in MULTICLASS and classes is not None else 1
 	for key in ("simple_ctr", "combinations_ctr"):
 		values[key] = [_ctr_text(rule, n_borders) for rule in values[key]]
@@ -71,7 +77,7 @@ def actual_parameters(
 		"feature_border_type": common.kind,
 		"nan_mode": common.nan_mode,
 		"loss_function": _text(loss),
-		"eval_metric": given.get("eval_metric", _text(loss)),
+		"eval_metric": given.get("eval_metric", _text(measure or loss)),
 		"custom_metric": [custom] if isinstance(custom, str) else custom,
 		"ctr_leaf_count_limit": params.ctr_leaf_count_limit or NO_LIMIT,
 		"ctr_target_border_count": given.get("ctr_target_border_count", 1),
@@ -102,6 +108,7 @@ def _unused(params: CatBoostParams, *, has_categories: bool) -> set[str]:
 		unused.add("mvs_reg")
 	if params.boosting_type != "Ordered":
 		unused |= {"fold_len_multiplier", "approx_on_full_history"}
+		unused |= set() if has_categories else {*FOR_ORDERS}
 	if params.od_type is None:
 		unused |= {"od_wait", "od_pval"}
 	if not params.langevin:
