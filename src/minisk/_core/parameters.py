@@ -30,3 +30,9 @@ def check_enough_samples(n_samples: int, **counts: int) -> None:
 	for name, value in counts.items():
 		if value > n_samples:
 			raise ValueError(f"{name}={value} needs at least {value} samples, got {n_samples}")
+
+
+def check_probabilities(name: str, values: np.ndarray) -> None:
+	"""Raise an error unless each row holds probabilities that sum to 1."""
+	if (values < 0).any() or not np.allclose(values.sum(axis=-1), 1):
+		raise ValueError(f"{name} must hold probabilities that sum to 1, got {values}")
