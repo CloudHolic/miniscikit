@@ -47,9 +47,10 @@ extend-ignore-names = [
 	"Xy",
 	"copy_X",
 	"eval_X",
+	"return_X_y",
 	"X_norm_squared",
 	"Y_norm_squared",
-	"return_X_y",
+	"X_val",
 ]
 
 [tool.ruff.lint.flake8-builtins]

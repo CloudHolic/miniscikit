@@ -58,11 +58,16 @@ class Estimator:
 			raise NotFittedError(f"{type(self).__name__} is not fitted yet, call fit first")
 
 	def _as_new_samples(
-		self, values: ArrayLike, *, allow_nan: bool = False, copy: bool = False
+		self,
+		values: ArrayLike,
+		*,
+		allow_nan: bool = False,
+		allow_infinity: bool = False,
+		copy: bool = False,
 	) -> np.ndarray:
 		self._check_fitted()
 
-		samples = as_matrix(values, allow_nan=allow_nan, copy=copy)
+		samples = as_matrix(values, allow_nan=allow_nan, allow_infinity=allow_infinity, copy=copy)
 		if samples.shape[1] != self.n_features_in_:
 			raise ValueError(f"Expected {self.n_features_in_} features, got {samples.shape[1]}")
 

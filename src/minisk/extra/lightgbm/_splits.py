@@ -39,6 +39,11 @@ class LGBMSplitRules:
 		"""Whether the boundaries with the missing values on the left are tried first."""
 		return True
 
+	@property
+	def largest_first(self) -> bool:
+		"""Whether the largest boundary with the missing values on the left is tried first."""
+		return True
+
 	def bin_counts(self, counts: np.ndarray, weights: np.ndarray) -> np.ndarray:
 		"""Samples of each bin estimated from its share of the node's Hessian."""
 		n_samples = counts.sum(axis=1, keepdims=True)

@@ -20,6 +20,11 @@ class HistogramRules(SplitRules, Protocol):
 		"""Whether the boundaries with the missing values on the left are tried first."""
 		...
 
+	@property
+	def largest_first(self) -> bool:
+		"""Whether the largest boundary with the missing values on the left is tried first."""
+		...
+
 	def bin_counts(self, counts: np.ndarray, weights: np.ndarray) -> np.ndarray:
 		"""Number of samples to count in each bin, maybe a fraction, from its samples and weight."""
 		...
@@ -151,12 +156,13 @@ class HistogramSplits(CandidateSplits):
 		if allowed_boundaries is not None:
 			inside &= np.arange(n_boundaries) == allowed_boundaries[:, np.newaxis]
 
-		# The missing values go right, alone on the right, or left with the bins in reverse.
+		# The missing values go right, alone on the right, or left, maybe with the bins in reverse.
 		reverse_first = self.rules.reverse_first
 		both_sides = self.rules.tries_both_sides(features, has_missing)
 		missing_left = inside if reverse_first else inside & both_sides[:, np.newaxis]
 		missing_right = inside & both_sides[:, np.newaxis] if reverse_first else inside
 		boundaries = np.arange(n_boundaries)[:, np.newaxis]
+		step = -1 if self.rules.largest_first else 1
 		scans = {
 			0: _Scan(
 				left,
@@ -173,11 +179,11 @@ class HistogramSplits(CandidateSplits):
 				self.n_bins[np.newaxis, features] - 1,
 			),
 			2: _Scan(
-				left[:, ::-1] + missing[:, np.newaxis],
-				right[:, ::-1],
-				n_behind[:, ::-1],
-				missing_left[:, ::-1],
-				boundaries[::-1],
+				left[:, ::step] + missing[:, np.newaxis],
+				right[:, ::step],
+				n_behind[:, ::step],
+				missing_left[:, ::step],
+				boundaries[::step],
 			),
 		}
 		order = (2, 0, 1) if reverse_first else (0, 1, 2)
@@ -209,7 +215,7 @@ class HistogramSplits(CandidateSplits):
 			if kind == 1:
 				boundary, missing_go_to_left = int(self.n_bins[feature]) - 1, False
 			else:
-				boundary = position if kind == 0 else n_boundaries - 1 - position
+				boundary = int(scans[kind].boundaries[position, 0])
 				missing_go_to_left = (
 					kind == 2
 					if both_sides[column]

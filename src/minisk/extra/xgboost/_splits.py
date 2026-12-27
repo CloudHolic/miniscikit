@@ -22,6 +22,11 @@ class XGBSplitRules:
 		"""Whether the boundaries with the missing values on the left are tried first."""
 		return False
 
+	@property
+	def largest_first(self) -> bool:
+		"""Whether the largest boundary with the missing values on the left is tried first."""
+		return True
+
 	def bin_counts(self, counts: np.ndarray, weights: np.ndarray) -> np.ndarray:
 		"""Number of samples to count in each bin from its samples and their weight."""
 		return counts

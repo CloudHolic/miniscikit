@@ -36,6 +36,22 @@ def as_single_labels(values: ArrayLike, n_samples: int) -> tuple[np.ndarray, np.
 	return classes[0], codes[:, 0]
 
 
+def as_known_codes(values: ArrayLike, classes: np.ndarray, n_samples: int) -> np.ndarray:
+	"""Position of the only label of each sample among the sorted ``classes``."""
+	labels = as_labels(as_flat(values))
+	if labels.shape != (n_samples,):
+		raise ValueError(f"Expected {n_samples} labels in a 1D array, got shape {labels.shape}")
+	if is_numeric(labels) != is_numeric(classes):
+		raise ValueError("Cannot mix numeric labels with string labels")
+
+	codes = np.minimum(np.searchsorted(classes, labels), len(classes) - 1)
+	unknown = classes[codes] != labels
+	if unknown.any():
+		raise ValueError(f"Labels {np.unique(labels[unknown])} are not among the classes {classes}")
+
+	return codes
+
+
 def is_numeric(labels: np.ndarray) -> bool:
 	"""Whether the labels are numbers or booleans rather than strings."""
 	return labels.dtype.kind in "biuf"

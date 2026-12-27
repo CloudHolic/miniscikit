@@ -1,6 +1,7 @@
 """Conversion of user inputs into validated arrays and values."""
 
 from enum import Enum
+from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -19,7 +20,9 @@ def as_floats(values: ArrayLike) -> np.ndarray:
 	return array if array.dtype in (np.float32, np.float64) else array.astype(np.float64)
 
 
-def as_matrix(values: ArrayLike, *, allow_nan: bool = False, copy: bool = False) -> np.ndarray:
+def as_matrix(
+	values: ArrayLike, *, allow_nan: bool = False, allow_infinity: bool = False, copy: bool = False
+) -> np.ndarray:
 	"""Convert the input to a non-empty float matrix with one row per sample."""
 	matrix = as_floats(values)
 	if matrix.ndim != 2:
@@ -27,10 +30,16 @@ def as_matrix(values: ArrayLike, *, allow_nan: bool = False, copy: bool = False)
 	if matrix.size == 0:
 		raise ValueError(f"Expected at least one sample and one feature, got shape {matrix.shape}")
 
-	if np.isinf(matrix).any() or (not allow_nan and np.isnan(matrix).any()):
-		raise ValueError(
-			"Input contains infinity" if allow_nan else "Input contains NaN or infinity"
+	refused = [
+		name
+		for name, allowed, found in (
+			("NaN", allow_nan, np.isnan(matrix)),
+			("infinity", allow_infinity, np.isinf(matrix)),
 		)
+		if not allowed and found.any()
+	]
+	if refused:
+		raise ValueError(f"Input contains {' and '.join(refused)}")
 
 	return matrix.copy() if copy and np.may_share_memory(matrix, values) else matrix
 
@@ -171,6 +180,67 @@ def as_flag(name: str, value: object) -> bool:
 		raise ValueError(f"{name} must be a boolean, got {value!r}")
 
 	return bool(value)
+
+
+def as_directions(monotonic_cst: ArrayLike | None, n_features: int) -> np.ndarray:
+	"""Direction, -1, 0 or 1, in which the output follows each feature."""
+	if monotonic_cst is None:
+		return np.zeros(n_features, dtype=np.intp)
+
+	directions = np.asarray(monotonic_cst)
+	if directions.shape != (n_features,):
+		raise ValueError(
+			f"monotonic_cst must have one value per feature ({n_features}), "
+			f"got shape {directions.shape}"
+		)
+	if not np.isin(directions, (-1, 0, 1)).all():
+		raise ValueError(f"monotonic_cst must hold only -1, 0 and 1, got {directions}")
+
+	return directions.astype(np.intp)
+
+
+def as_categorical_mask(
+	categorical_features: ArrayLike | Literal["from_dtype"] | None, n_features: int
+) -> np.ndarray | None:
+	"""Whether each feature is categorical, or None if none is."""
+	if categorical_features is None:
+		return None
+	if isinstance(categorical_features, str):
+		# Arrays have no dtypes that mark a column as categorical.
+		if categorical_features == "from_dtype":
+			return None
+
+		raise ValueError(f'categorical_features must be "from_dtype", got {categorical_features!r}')
+
+	features = np.asarray(categorical_features)
+	if features.ndim == 0:
+		raise ValueError(
+			f"categorical_features must be a boolean mask or feature indices, got {features!r}"
+		)
+
+	features = features.ravel()
+	if features.size == 0:
+		return None
+
+	if features.dtype == np.bool_:
+		if features.shape != (n_features,):
+			raise ValueError(
+				f"A boolean categorical_features must have {n_features} values, got {features.size}"
+			)
+		mask = features
+	elif features.dtype.kind in "iu":
+		if ((features < 0) | (features >= n_features)).any():
+			raise ValueError(f"categorical_features indices must be in [0, {n_features - 1}]")
+		mask = np.zeros(n_features, dtype=bool)
+		mask[features] = True
+	elif features.dtype.kind == "U":
+		raise ValueError("categorical_features cannot name features of data without feature names")
+	else:
+		raise ValueError(
+			f"categorical_features must be a boolean mask or feature indices, got {features.dtype}"
+		)
+
+	return mask if mask.any() else None
 
 
 def as_member[E: Enum](name: str, value: E | str, kind: type[E]) -> E:

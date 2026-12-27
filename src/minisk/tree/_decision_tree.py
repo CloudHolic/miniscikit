@@ -9,7 +9,13 @@ from numpy.typing import ArrayLike
 from minisk._core.bunch import Bunch
 from minisk._core.class_weights import ClassWeight, class_sample_weights
 from minisk._core.estimator import Estimator, LogProbabilityClassifier, Regressor
-from minisk._core.inputs import as_columns, as_matrix, as_nonnegative_weights
+from minisk._core.inputs import (
+	as_categorical_mask,
+	as_columns,
+	as_directions,
+	as_matrix,
+	as_nonnegative_weights,
+)
 from minisk._core.labels import as_class_codes
 from minisk._core.parameters import check_at_least, check_choice, check_counts
 from minisk._core.random import Seed, as_generator
@@ -107,7 +113,7 @@ class _DecisionTree(Estimator):
 		if self.monotonic_cst is not None and n_outputs > 1:
 			raise ValueError("Monotonic constraints are not supported with several outputs")
 
-		directions = _as_directions(self.monotonic_cst, n_features)
+		directions = as_directions(self.monotonic_cst, n_features)
 		if categorical is not None and directions[categorical].any():
 			raise ValueError("Categorical features cannot have monotonic constraints")
 
@@ -237,7 +243,7 @@ class DecisionTreeClassifier(LogProbabilityClassifier, _DecisionTree):
 			raise ValueError("class_weight leaves no sample with a positive weight")
 
 		n_classes = np.array([len(output) for output in classes])
-		categorical = _as_categorical_mask(self.categorical_features, X.shape[1])
+		categorical = as_categorical_mask(self.categorical_features, X.shape[1])
 		if categorical is not None and n_classes.max() > 2 and self.splitter == "best":
 			raise ValueError(
 				'Categorical features with splitter="best" need binary classification, '
@@ -314,7 +320,7 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 		if self.criterion == "poisson":
 			_check_poisson_targets(targets, weights)
 
-		categorical = _as_categorical_mask(self.categorical_features, X.shape[1])
+		categorical = as_categorical_mask(self.categorical_features, X.shape[1])
 		if self.criterion == "absolute_error":
 			if categorical is not None:
 				raise ValueError(
@@ -367,22 +373,6 @@ def _as_count(name: str, value: float, n_samples: int, minimum: int, *, closed: 
 	)
 
 
-def _as_directions(monotonic_cst: ArrayLike | None, n_features: int) -> np.ndarray:
-	if monotonic_cst is None:
-		return np.zeros(n_features, dtype=np.intp)
-
-	directions = np.asarray(monotonic_cst)
-	if directions.shape != (n_features,):
-		raise ValueError(
-			f"monotonic_cst must have one value per feature ({n_features}), "
-			f"got shape {directions.shape}"
-		)
-	if not np.isin(directions, (-1, 0, 1)).all():
-		raise ValueError(f"monotonic_cst must hold only -1, 0 and 1, got {directions}")
-
-	return directions.astype(np.intp)
-
-
 def _as_feature_count(value: MaxFeatures, n_features: int) -> int:
 	if value is None:
 		return n_features
@@ -400,46 +390,3 @@ def _as_feature_count(value: MaxFeatures, n_features: int) -> int:
 		'max_features must be None, "sqrt", "log2", a positive integer or a fraction in (0, 1], '
 		f"got {value!r}"
 	)
-
-
-def _as_categorical_mask(
-	categorical_features: ArrayLike | Literal["from_dtype"] | None, n_features: int
-) -> np.ndarray | None:
-	if categorical_features is None:
-		return None
-	if isinstance(categorical_features, str):
-		# Arrays have no dtypes that mark a column as categorical.
-		if categorical_features == "from_dtype":
-			return None
-
-		raise ValueError(f'categorical_features must be "from_dtype", got {categorical_features!r}')
-
-	features = np.asarray(categorical_features)
-	if features.ndim == 0:
-		raise ValueError(
-			f"categorical_features must be a boolean mask or feature indices, got {features!r}"
-		)
-
-	features = features.ravel()
-	if features.size == 0:
-		return None
-
-	if features.dtype == np.bool_:
-		if features.shape != (n_features,):
-			raise ValueError(
-				f"A boolean categorical_features must have {n_features} values, got {features.size}"
-			)
-		mask = features
-	elif features.dtype.kind in "iu":
-		if ((features < 0) | (features >= n_features)).any():
-			raise ValueError(f"categorical_features indices must be in [0, {n_features - 1}]")
-		mask = np.zeros(n_features, dtype=bool)
-		mask[features] = True
-	elif features.dtype.kind == "U":
-		raise ValueError("categorical_features cannot name features of data without feature names")
-	else:
-		raise ValueError(
-			f"categorical_features must be a boolean mask or feature indices, got {features.dtype}"
-		)
-
-	return mask if mask.any() else None

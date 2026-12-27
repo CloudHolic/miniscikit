@@ -41,6 +41,7 @@ def with_percentiles(
 	residuals: np.ndarray,
 	alpha: float,
 	weights: np.ndarray | None,
+	directions: np.ndarray,
 ) -> Tree:
 	"""``tree`` with the ``alpha`` quantile of the ``residuals`` in each leaf."""
 
@@ -48,7 +49,7 @@ def with_percentiles(
 		found = None if weights is None else weights[members]
 		return percentile(residuals[members], alpha, found)
 
-	return renew_leaves(tree, samples, rows, value)
+	return renew_leaves(tree, samples, rows, value, directions)
 
 
 def with_raw_values(
@@ -58,6 +59,7 @@ def with_raw_values(
 	gradients: np.ndarray,
 	hessians: np.ndarray,
 	second_order: LGBMSecondOrder,
+	directions: np.ndarray,
 ) -> Tree:
 	"""``tree`` with the values of its leaves from the gradients before they were rounded."""
 
@@ -65,4 +67,4 @@ def with_raw_values(
 		sums = np.array([hessians[members].sum(), gradients[members].sum()])
 		return float(second_order.raw_value(sums))
 
-	return renew_leaves(tree, samples, rows, value)
+	return renew_leaves(tree, samples, rows, value, directions)

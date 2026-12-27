@@ -292,6 +292,7 @@ class _Training:
 				data.targets - fitted.scores[:, output],
 				float(objective.renewal),
 				objective.leaf_weights(data.targets, data.weights),
+				self.constraints.directions,
 			)
 		if params.use_quantized_grad and params.quant_train_renew_leaf:
 			return with_raw_values(
@@ -301,6 +302,7 @@ class _Training:
 				fitted.gradients[:, output],
 				fitted.hessians[:, output],
 				self.second_order,
+				self.constraints.directions,
 			)
 
 		return tree
