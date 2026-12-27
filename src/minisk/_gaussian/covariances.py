@@ -17,7 +17,7 @@ class CovarianceForm(ABC):
 		"""Number of values that the covariances are free to take."""
 
 	@abstractmethod
-	def scatters(self, X: np.ndarray, weights: np.ndarray, means: np.ndarray) -> np.ndarray:
+	def scatters(self, x: np.ndarray, weights: np.ndarray, means: np.ndarray) -> np.ndarray:
 		"""Weighted sums of squares around each mean, where each has a column of weights."""
 
 	@abstractmethod
@@ -49,7 +49,7 @@ class CovarianceForm(ABC):
 		"""Inverse of each matrix."""
 
 	@abstractmethod
-	def log_densities(self, X: np.ndarray, means: np.ndarray, factors: np.ndarray) -> np.ndarray:
+	def log_densities(self, x: np.ndarray, means: np.ndarray, factors: np.ndarray) -> np.ndarray:
 		"""Log density of each sample under each Gaussian, given the ``precision_factors``."""
 
 
@@ -77,9 +77,9 @@ class _Matrices(CovarianceForm):
 
 		return factors @ factors.swapaxes(-1, -2)
 
-	def log_densities(self, X: np.ndarray, means: np.ndarray, factors: np.ndarray) -> np.ndarray:
+	def log_densities(self, x: np.ndarray, means: np.ndarray, factors: np.ndarray) -> np.ndarray:
 		factors = np.broadcast_to(factors, (len(means), *factors.shape[-2:]))
-		whitened = [(X - mean) @ factor for mean, factor in zip(means, factors, strict=True)]
+		whitened = [(x - mean) @ factor for mean, factor in zip(means, factors, strict=True)]
 		scales = np.diagonal(factors, axis1=1, axis2=2)
 
 		return _standard_log_densities(whitened, scales)
@@ -94,8 +94,8 @@ class Full(_Matrices):
 	def n_parameters(self, n_components: int, n_features: int) -> int:
 		return n_components * n_features * (n_features + 1) // 2
 
-	def scatters(self, X: np.ndarray, weights: np.ndarray, means: np.ndarray) -> np.ndarray:
-		deviations = (X - mean for mean in means)
+	def scatters(self, x: np.ndarray, weights: np.ndarray, means: np.ndarray) -> np.ndarray:
+		deviations = (x - mean for mean in means)
 
 		return np.stack([(d.T * w) @ d for d, w in zip(deviations, weights.T, strict=True)])
 
@@ -118,8 +118,8 @@ class Tied(_Matrices):
 	def n_parameters(self, n_components: int, n_features: int) -> int:
 		return n_features * (n_features + 1) // 2
 
-	def scatters(self, X: np.ndarray, weights: np.ndarray, means: np.ndarray) -> np.ndarray:
-		return Full().scatters(X, weights, means).sum(axis=0)
+	def scatters(self, x: np.ndarray, weights: np.ndarray, means: np.ndarray) -> np.ndarray:
+		return Full().scatters(x, weights, means).sum(axis=0)
 
 	def totals(self, counts: np.ndarray) -> np.ndarray:
 		return counts.sum()
@@ -148,9 +148,9 @@ class _Variances(CovarianceForm):
 	def inverses(self, values: np.ndarray) -> np.ndarray:
 		return 1 / values
 
-	def log_densities(self, X: np.ndarray, means: np.ndarray, factors: np.ndarray) -> np.ndarray:
+	def log_densities(self, x: np.ndarray, means: np.ndarray, factors: np.ndarray) -> np.ndarray:
 		scales = np.broadcast_to(factors.reshape(len(means), -1), means.shape)
-		whitened = [(X - mean) * scale for mean, scale in zip(means, scales, strict=True)]
+		whitened = [(x - mean) * scale for mean, scale in zip(means, scales, strict=True)]
 
 		return _standard_log_densities(whitened, scales)
 
@@ -164,8 +164,8 @@ class Diagonal(_Variances):
 	def n_parameters(self, n_components: int, n_features: int) -> int:
 		return n_components * n_features
 
-	def scatters(self, X: np.ndarray, weights: np.ndarray, means: np.ndarray) -> np.ndarray:
-		return np.stack([w @ (X - mean) ** 2 for mean, w in zip(means, weights.T, strict=True)])
+	def scatters(self, x: np.ndarray, weights: np.ndarray, means: np.ndarray) -> np.ndarray:
+		return np.stack([w @ (x - mean) ** 2 for mean, w in zip(means, weights.T, strict=True)])
 
 	def totals(self, counts: np.ndarray) -> np.ndarray:
 		return counts[:, np.newaxis]
@@ -186,8 +186,8 @@ class Spherical(_Variances):
 	def n_parameters(self, n_components: int, n_features: int) -> int:
 		return n_components
 
-	def scatters(self, X: np.ndarray, weights: np.ndarray, means: np.ndarray) -> np.ndarray:
-		return Diagonal().scatters(X, weights, means).mean(axis=1)
+	def scatters(self, x: np.ndarray, weights: np.ndarray, means: np.ndarray) -> np.ndarray:
+		return Diagonal().scatters(x, weights, means).mean(axis=1)
 
 	def totals(self, counts: np.ndarray) -> np.ndarray:
 		return counts

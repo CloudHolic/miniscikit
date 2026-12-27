@@ -11,9 +11,9 @@ class ScaledMetric(DifferenceMetric):
 	def __init__(self, scales: np.ndarray | None = None) -> None:
 		self.scales = scales
 
-	def prepare(self, X: np.ndarray) -> np.ndarray:
+	def prepare(self, x: np.ndarray) -> np.ndarray:
 		"""Samples with their features multiplied by the scales."""
-		return X if self.scales is None else X * self.scales
+		return x if self.scales is None else x * self.scales
 
 
 class SquaredEuclidean(ScaledMetric):
@@ -58,9 +58,9 @@ class Mahalanobis(Euclidean):
 		super().__init__()
 		self.factor = factor
 
-	def prepare(self, X: np.ndarray) -> np.ndarray:
+	def prepare(self, x: np.ndarray) -> np.ndarray:
 		"""Samples multiplied by the matrix."""
-		return X @ self.factor
+		return x @ self.factor
 
 
 class Manhattan(ScaledMetric):

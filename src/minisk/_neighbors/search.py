@@ -37,7 +37,7 @@ MAX_FEATURES = {"kd_tree": 6, "ball_tree": 3}
 
 
 def neighbors_within(
-	X: np.ndarray,
+	x: np.ndarray,
 	radius: float,
 	metric: MetricName,
 	parameters: Mapping[str, Any],
@@ -46,20 +46,20 @@ def neighbors_within(
 ) -> NeighborPairs:
 	"""Every sample with those at most ``radius`` away from it."""
 	check_choice("algorithm", algorithm, ("auto", "ball_tree", "kd_tree", "brute"))
-	measure = as_metric(metric, parameters, X.shape[1], X)
+	measure = as_metric(metric, parameters, x.shape[1], x)
 	trees = _possible_trees(metric, parameters)
 
 	if algorithm == "auto":
 		# A given function may break the triangle inequality that a ball tree relies on.
 		safe = trees and measure.obeys_triangle and not callable(metric)
-		fast = safe and X.shape[1] <= MAX_FEATURES[trees[0]]
+		fast = safe and x.shape[1] <= MAX_FEATURES[trees[0]]
 		algorithm = trees[0] if fast else "brute"
 	elif algorithm != "brute" and algorithm not in trees:
 		raise ValueError(f"algorithm={algorithm!r} does not support metric={metric!r} as given")
 
-	prepared = measure.prepare(X)
+	prepared = measure.prepare(x)
 	if algorithm == "brute":
-		return neighbor_pairs(search_all(measure, prepared, radius), len(X))
+		return neighbor_pairs(search_all(measure, prepared, radius), len(x))
 
 	nodes = Nodes(prepared.astype(np.float64, copy=False), leaf_size)
 	if algorithm == "kd_tree" and isinstance(measure, DifferenceMetric):
@@ -67,7 +67,7 @@ def neighbors_within(
 	else:
 		bounds = Balls(measure, prepared, nodes) if measure.obeys_triangle else NoBounds()
 
-	return neighbor_pairs(search_nodes(measure, prepared, radius, nodes, bounds), len(X))
+	return neighbor_pairs(search_nodes(measure, prepared, radius, nodes, bounds), len(x))
 
 
 def _possible_trees(

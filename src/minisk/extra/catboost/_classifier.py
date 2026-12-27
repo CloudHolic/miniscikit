@@ -113,7 +113,7 @@ class CatBoostClassifier(CatBoostBase):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike | None = None,
 		cat_features: list[int] | np.ndarray | None = None,
 		*,
@@ -131,7 +131,7 @@ class CatBoostClassifier(CatBoostBase):
 			"early_stopping_rounds": early_stopping_rounds,
 		}
 
-		return self._fit(X, y, cat_features, sample_weight, baseline, eval_set, settings)
+		return self._fit(x, y, cat_features, sample_weight, baseline, eval_set, settings)
 
 	def predict(
 		self,
@@ -143,9 +143,9 @@ class CatBoostClassifier(CatBoostBase):
 		"""Predictions of the trees in ``[ntree_start, ntree_end)``, by default the classes."""
 		return self._predict(data, prediction_type, ntree_start, ntree_end)
 
-	def predict_proba(self, X: ArrayLike, ntree_start: int = 0, ntree_end: int = 0) -> np.ndarray:
+	def predict_proba(self, x: ArrayLike, ntree_start: int = 0, ntree_end: int = 0) -> np.ndarray:
 		"""Probability of each class."""
-		return self._predict(X, "Probability", ntree_start, ntree_end)
+		return self._predict(x, "Probability", ntree_start, ntree_end)
 
 	def predict_log_proba(
 		self, data: ArrayLike, ntree_start: int = 0, ntree_end: int = 0
@@ -196,9 +196,9 @@ class CatBoostClassifier(CatBoostBase):
 
 		self._threshold = threshold
 
-	def score(self, X: ArrayLike, y: ArrayLike) -> float:
+	def score(self, x: ArrayLike, y: ArrayLike) -> float:
 		"""Fraction of the samples whose labels are all predicted correctly."""
-		predicted = self.predict(X)
+		predicted = self.predict(x)
 		truth = as_target_array(y, len(predicted))
 
 		return float(matches(truth, predicted.reshape(len(truth), -1)).mean())

@@ -18,9 +18,9 @@ class KernelRegressor(KernelMachine, Regressor, ABC):
 
 	n_iter_: int
 
-	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Find the support vectors, which are the samples outside the width or at its edge."""
-		training = self._as_training(X)
+		training = self._as_training(x)
 		targets = as_vector(as_flat(y), len(training.samples))
 		weights = as_nonnegative_weights(sample_weight, len(targets), allow_scalar=True)
 
@@ -30,9 +30,9 @@ class KernelRegressor(KernelMachine, Regressor, ABC):
 
 		return self
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Predicted target of each sample."""
-		return self._decisions(X)[:, 0]
+		return self._decisions(x)[:, 0]
 
 	@abstractmethod
 	def _problem(self, targets: np.ndarray, weights: np.ndarray) -> Problem: ...
@@ -49,7 +49,7 @@ class SVR(KernelRegressor):
 		gamma: Gamma = "scale",
 		coef0: float = 0.0,
 		tol: float = 1e-3,
-		C: float = 1.0,
+		c: float = 1.0,
 		epsilon: float = 0.1,
 		shrinking: bool = True,
 		cache_size: float = 200,
@@ -65,11 +65,11 @@ class SVR(KernelRegressor):
 			cache_size=cache_size,
 			max_iter=max_iter,
 		)
-		self.C = C
+		self.c = c
 		self.epsilon = epsilon
 
 	def _problem(self, targets: np.ndarray, weights: np.ndarray) -> Problem:
-		penalty = as_real("C", self.C, low=0, open_low=True, allow_infinity=True)
+		penalty = as_real("c", self.c, low=0, open_low=True, allow_infinity=True)
 
 		return regression(targets, penalty * weights, as_real("epsilon", self.epsilon, low=0))
 
@@ -81,7 +81,7 @@ class NuSVR(KernelRegressor):
 		self,
 		*,
 		nu: float = 0.5,
-		C: float = 1.0,
+		c: float = 1.0,
 		kernel: Kernel = "rbf",
 		degree: int = 3,
 		gamma: Gamma = "scale",
@@ -102,10 +102,10 @@ class NuSVR(KernelRegressor):
 			max_iter=max_iter,
 		)
 		self.nu = nu
-		self.C = C
+		self.c = c
 
 	def _problem(self, targets: np.ndarray, weights: np.ndarray) -> Problem:
-		penalty = as_real("C", self.C, low=0, open_low=True)
+		penalty = as_real("c", self.c, low=0, open_low=True)
 		nu = as_real("nu", self.nu, low=0, high=1, open_low=True)
 
 		return nu_regression(targets, penalty * weights, nu)

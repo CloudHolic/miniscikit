@@ -21,7 +21,7 @@ def as_pair(
 
 	b = as_matrix(second, allow_nan=allow_nan, allow_infinity=allow_infinity, copy=copy)
 	if a.shape[1] != b.shape[1]:
-		raise ValueError(f"X has {a.shape[1]} features, but Y has {b.shape[1]}")
+		raise ValueError(f"x has {a.shape[1]} features, but y has {b.shape[1]}")
 
 	dtype = np.result_type(a, b)
 	return a.astype(dtype, copy=False), b.astype(dtype, copy=False)

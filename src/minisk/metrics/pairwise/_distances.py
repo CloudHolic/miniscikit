@@ -17,54 +17,54 @@ from minisk.metrics.pairwise._inputs import as_pair
 
 
 def pairwise_distances(
-	X: ArrayLike,
-	Y: ArrayLike | None = None,
+	x: ArrayLike,
+	y: ArrayLike | None = None,
 	metric: MetricName = "euclidean",
 	*,
 	ensure_all_finite: bool | Literal["allow-nan"] = True,
 	**kwds: Any,
 ) -> np.ndarray:
-	"""Distances by a metric given by name or as a function, or ``X`` if it holds them."""
+	"""Distances by a metric given by name or as a function, or ``x`` if it holds them."""
 	if isinstance(ensure_all_finite, str):
 		check_choice("ensure_all_finite", ensure_all_finite, ("allow-nan",))
 		allow_nan, allow_infinity = True, False
 	else:
 		allow_nan = allow_infinity = not as_flag("ensure_all_finite", ensure_all_finite)
 
-	if callable(metric) and np.asarray(X).dtype.kind not in "iuf":
-		return _custom_distances(X, Y, metric, kwds)
+	if callable(metric) and np.asarray(x).dtype.kind not in "iuf":
+		return _custom_distances(x, y, metric, kwds)
 	if isinstance(metric, str) and metric in NAMED:
-		return NAMED[metric](X, Y, **kwds)
+		return NAMED[metric](x, y, **kwds)
 	if metric == "precomputed":
-		return _given_distances(X, Y, kwds, allow_nan=allow_nan, allow_infinity=allow_infinity)
+		return _given_distances(x, y, kwds, allow_nan=allow_nan, allow_infinity=allow_infinity)
 
-	X, Y = as_pair(X, Y, allow_nan=allow_nan, allow_infinity=allow_infinity)
-	data = X.astype(np.float64, copy=False) if Y is X else None
+	x, y = as_pair(x, y, allow_nan=allow_nan, allow_infinity=allow_infinity)
+	data = x.astype(np.float64, copy=False) if y is x else None
 
-	return _table(as_metric(metric, kwds, X.shape[1], data), X, Y)
+	return _table(as_metric(metric, kwds, x.shape[1], data), x, y)
 
 
 def euclidean_distances(
-	X: ArrayLike,
-	Y: ArrayLike | None = None,
+	x: ArrayLike,
+	y: ArrayLike | None = None,
 	*,
-	Y_norm_squared: ArrayLike | None = None,
+	y_norm_squared: ArrayLike | None = None,
 	squared: bool = False,
-	X_norm_squared: ArrayLike | None = None,
+	x_norm_squared: ArrayLike | None = None,
 ) -> np.ndarray:
 	"""The Euclidean distances ``||x||^2 - 2 * x @ y + ||y||^2``."""
-	X, Y = as_pair(X, Y)
-	same = Y is X
-	dtype = X.dtype
+	x, y = as_pair(x, y)
+	same = y is x
+	dtype = x.dtype
 
 	# The subtraction cancels most digits of close points, which float32 cannot afford.
-	X = X.astype(np.float64, copy=False)
-	Y = Y.astype(np.float64, copy=False)
+	x = x.astype(np.float64, copy=False)
+	y = y.astype(np.float64, copy=False)
 
-	x_norms = _squared_norms(X, X_norm_squared)
-	y_norms = x_norms if same else _squared_norms(Y, Y_norm_squared)
+	x_norms = _squared_norms(x, x_norm_squared)
+	y_norms = x_norms if same else _squared_norms(y, y_norm_squared)
 
-	distances = x_norms[:, np.newaxis] - 2 * (X @ Y.T) + y_norms
+	distances = x_norms[:, np.newaxis] - 2 * (x @ y.T) + y_norms
 	np.maximum(distances, 0, out=distances)
 
 	if same:
@@ -75,26 +75,26 @@ def euclidean_distances(
 	return distances.astype(dtype, copy=False)
 
 
-def manhattan_distances(X: ArrayLike, Y: ArrayLike | None = None) -> np.ndarray:
+def manhattan_distances(x: ArrayLike, y: ArrayLike | None = None) -> np.ndarray:
 	"""Sums of the absolute differences."""
-	return _table(Manhattan(), *as_pair(X, Y))
+	return _table(Manhattan(), *as_pair(x, y))
 
 
-def cosine_distances(X: ArrayLike, Y: ArrayLike | None = None) -> np.ndarray:
+def cosine_distances(x: ArrayLike, y: ArrayLike | None = None) -> np.ndarray:
 	"""1 minus the cosines of the angles between samples."""
-	X, Y = as_pair(X, Y)
+	x, y = as_pair(x, y)
 
-	return _table(Cosine(), X, Y).astype(X.dtype, copy=False)
+	return _table(Cosine(), x, y).astype(x.dtype, copy=False)
 
 
-def haversine_distances(X: ArrayLike, Y: ArrayLike | None = None) -> np.ndarray:
+def haversine_distances(x: ArrayLike, y: ArrayLike | None = None) -> np.ndarray:
 	"""Angles between points on a sphere, given as latitude and longitude in radians."""
-	return _table(Haversine(), *as_pair(X, Y))
+	return _table(Haversine(), *as_pair(x, y))
 
 
 def nan_euclidean_distances(
-	X: ArrayLike,
-	Y: ArrayLike | None = None,
+	x: ArrayLike,
+	y: ArrayLike | None = None,
 	*,
 	squared: bool = False,
 	missing_values: float = np.nan,
@@ -104,20 +104,20 @@ def nan_euclidean_distances(
 	if not isinstance(missing_values, int | float | np.integer | np.floating):
 		raise ValueError(f"missing_values must be a number, got {missing_values!r}")
 
-	X, Y = as_pair(X, Y, allow_nan=bool(np.isnan(missing_values)), copy=copy)
+	x, y = as_pair(x, y, allow_nan=bool(np.isnan(missing_values)), copy=copy)
 	if not np.isnan(missing_values):
-		for samples in (X, Y):
+		for samples in (x, y):
 			samples[samples == missing_values] = np.nan
 
 	metric = NanEuclidean()
-	distances = metric.table(X.astype(np.float64, copy=False), Y.astype(np.float64, copy=False))
-	if Y is X:
-		present = ~np.isnan(X).all(axis=1)
+	distances = metric.table(x.astype(np.float64, copy=False), y.astype(np.float64, copy=False))
+	if y is x:
+		present = ~np.isnan(x).all(axis=1)
 		distances[present, present] = 0
 	if squared:
 		distances **= 2
 
-	return distances.astype(X.dtype, copy=False)
+	return distances.astype(x.dtype, copy=False)
 
 
 NAMED = {
@@ -132,27 +132,27 @@ NAMED = {
 }
 
 
-def _table(metric: Metric, X: np.ndarray, Y: np.ndarray) -> np.ndarray:
+def _table(metric: Metric, x: np.ndarray, y: np.ndarray) -> np.ndarray:
 	# Infinite values, if allowed, have no difference from each other.
 	with np.errstate(invalid="ignore"):
-		a = metric.prepare(X.astype(np.float64, copy=False))
-		b = a if Y is X else metric.prepare(Y.astype(np.float64, copy=False))
+		a = metric.prepare(x.astype(np.float64, copy=False))
+		b = a if y is x else metric.prepare(y.astype(np.float64, copy=False))
 		distances = metric.table(a, b)
-	if Y is X and not isinstance(metric, CustomMetric):
+	if y is x and not isinstance(metric, CustomMetric):
 		np.fill_diagonal(distances, 0)
 
 	return distances
 
 
 def _custom_distances(
-	X: ArrayLike,
-	Y: ArrayLike | None,
+	x: ArrayLike,
+	y: ArrayLike | None,
 	metric: Callable[..., Any],
 	arguments: Mapping[str, Any],
 ) -> np.ndarray:
 	"""Distances by a function that takes samples which are not numbers."""
-	a = np.asarray(X)
-	b = a if Y is None else np.asarray(Y)
+	a = np.asarray(x)
+	b = a if y is None else np.asarray(y)
 	if a.ndim != 2 or b.ndim != 2 or a.size == 0 or b.size == 0:
 		raise ValueError(f"Expected non-empty 2D arrays, got shapes {a.shape} and {b.shape}")
 
@@ -160,8 +160,8 @@ def _custom_distances(
 
 
 def _given_distances(
-	X: ArrayLike,
-	Y: ArrayLike | None,
+	x: ArrayLike,
+	y: ArrayLike | None,
 	parameters: Mapping[str, Any],
 	*,
 	allow_nan: bool,
@@ -170,10 +170,10 @@ def _given_distances(
 	if parameters:
 		raise ValueError(f'metric="precomputed" has no parameters, got {", ".join(parameters)}')
 
-	distances = as_matrix(X, allow_nan=allow_nan, allow_infinity=allow_infinity)
-	n_columns = len(distances) if Y is None else len(np.asarray(Y))
+	distances = as_matrix(x, allow_nan=allow_nan, allow_infinity=allow_infinity)
+	n_columns = len(distances) if y is None else len(np.asarray(y))
 	if distances.shape[1] != n_columns:
-		raise ValueError(f"X must hold distances to {n_columns} samples, got {distances.shape[1]}")
+		raise ValueError(f"x must hold distances to {n_columns} samples, got {distances.shape[1]}")
 	if (distances < 0).any():
 		raise ValueError("Distances must be non-negative")
 

@@ -222,7 +222,7 @@ class HistogramSplits(CandidateSplits):
 					else self.rules.missing_go_to_left(feature, n_rows - n_right, n_right)
 				)
 
-			codes = self.X[rows, feature]
+			codes = self.x[rows, feature]
 			left_rows = codes <= boundary
 			left_rows[codes == self.n_bins[feature]] = missing_go_to_left
 			threshold = float(self.thresholds[feature][boundary])
@@ -274,7 +274,7 @@ class HistogramSplits(CandidateSplits):
 			# Columns past the categories of the feature, such as one for unseen values, go left.
 			categories = np.ones(self.n_columns, dtype=bool)
 			categories[:n_categories] = chosen[:-1]
-			codes = self.X[rows, feature]
+			codes = self.x[rows, feature]
 			left_rows = chosen[np.minimum(codes, n_categories)]
 			counts = (n_rows - int(n_right[candidate]), int(n_right[candidate]))
 

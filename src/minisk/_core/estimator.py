@@ -79,13 +79,13 @@ class Classifier(Estimator):
 
 	classes_: np.ndarray | list[np.ndarray]
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Class of each sample, with one column per output if there are several."""
 		raise NotImplementedError
 
-	def score(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+	def score(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
 		"""Weighted fraction of samples whose labels are all predicted correctly."""
-		correct = matches(as_labels(y), self.predict(X))
+		correct = matches(as_labels(y), self.predict(x))
 
 		return float(np.average(correct, weights=as_weights(sample_weight, len(correct))))
 
@@ -93,13 +93,13 @@ class Classifier(Estimator):
 class ProbabilityClassifier(Classifier):
 	"""A classifier that predicts the most probable class."""
 
-	def predict_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:
+	def predict_proba(self, x: ArrayLike) -> np.ndarray | list[np.ndarray]:
 		"""Probability of each class, as one array per output if there are several."""
 		raise NotImplementedError
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Most probable class of each sample, with one column per output if there are several."""
-		probabilities, classes = self.predict_proba(X), self.classes_
+		probabilities, classes = self.predict_proba(x), self.classes_
 		if isinstance(classes, list):
 			labels = [c[p.argmax(axis=1)] for c, p in zip(classes, probabilities, strict=True)]
 			return np.stack(labels, axis=1)
@@ -110,9 +110,9 @@ class ProbabilityClassifier(Classifier):
 class LogProbabilityClassifier(ProbabilityClassifier):
 	"""A classifier that also gives the logarithm of its class probabilities."""
 
-	def predict_log_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:
+	def predict_log_proba(self, x: ArrayLike) -> np.ndarray | list[np.ndarray]:
 		"""Log of class probabilities given by ``predict_proba``."""
-		probabilities = self.predict_proba(X)
+		probabilities = self.predict_proba(x)
 		if isinstance(probabilities, list):
 			return [np.log(output) for output in probabilities]
 
@@ -122,13 +122,13 @@ class LogProbabilityClassifier(ProbabilityClassifier):
 class Regressor(Estimator):
 	"""An estimator that predicts real-valued targets."""
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Predicted targets, with one column per output if there are several."""
 		raise NotImplementedError
 
-	def score(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+	def score(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
 		"""Weighted coefficient of determination, averaged over the outputs."""
-		truth, predicted = as_columns(y), as_columns(self.predict(X))
+		truth, predicted = as_columns(y), as_columns(self.predict(x))
 
 		return r2(truth, predicted, as_weights(sample_weight, len(truth)))
 

@@ -30,13 +30,13 @@ class Parameters:
 				"few distinct samples. Use fewer states or a larger covars_prior"
 			) from error
 
-	def log_densities(self, X: np.ndarray) -> np.ndarray:
+	def log_densities(self, x: np.ndarray) -> np.ndarray:
 		"""Log density of each sample in each state."""
-		return self.form.log_densities(X, self.means, self.precision_factors())
+		return self.form.log_densities(x, self.means, self.precision_factors())
 
 
 def train(
-	X: np.ndarray,
+	x: np.ndarray,
 	sequences: list[slice],
 	parameters: Parameters,
 	priors: Priors,
@@ -47,12 +47,12 @@ def train(
 ) -> Parameters:
 	"""Parameters after updating those named by the letters in ``updated``."""
 	while not monitor.converged:
-		log_densities = parameters.log_densities(X)
+		log_densities = parameters.log_densities(x)
 		posteriors = [
 			forward_backward(parameters.start, parameters.transitions, log_densities[rows])
 			for rows in sequences
 		]
-		parameters = _update(X, posteriors, parameters, priors, updated)
+		parameters = _update(x, posteriors, parameters, priors, updated)
 		monitor.report(sum(posterior.log_likelihood for posterior in posteriors))
 
 	parameters.precision_factors()
@@ -61,7 +61,7 @@ def train(
 
 
 def _update(
-	X: np.ndarray, posteriors: list[Posterior], old: Parameters, priors: Priors, updated: str
+	x: np.ndarray, posteriors: list[Posterior], old: Parameters, priors: Priors, updated: str
 ) -> Parameters:
 	start, transitions, means, covariances = old.start, old.transitions, old.means, old.covariances
 	states = np.concatenate([posterior.states for posterior in posteriors])
@@ -75,10 +75,10 @@ def _update(
 		transitions = _probabilities(moves + priors.transitions - 1, transitions)
 	if "m" in updated:
 		weights = priors.mean_weights[:, np.newaxis]
-		sums = weights * priors.means + states.T @ X
+		sums = weights * priors.means + states.T @ x
 		means = _ratio(sums, weights + counts[:, np.newaxis], means)
 	if "c" in updated:
-		scatters = old.form.scatters(X, states, means)
+		scatters = old.form.scatters(x, states, means)
 		scatters = scatters + old.form.scatters(priors.means, np.diag(priors.mean_weights), means)
 		totals = priors.covariance_weights + old.form.totals(counts)
 		covariances = _ratio(priors.covariances + scatters, totals, covariances)

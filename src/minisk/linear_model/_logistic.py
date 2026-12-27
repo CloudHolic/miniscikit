@@ -68,7 +68,7 @@ class LogisticRegression(LogProbabilityClassifier):
 		self.max_iter = max_iter
 		self.warm_start = warm_start
 
-	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Find the coefficients of each class, or of the second one if there are two."""
 		alpha = as_real("alpha", self.alpha, low=0)
 		l1_ratio = as_real("l1_ratio", self.l1_ratio, low=0, high=1)
@@ -77,10 +77,10 @@ class LogisticRegression(LogProbabilityClassifier):
 		fit_intercept = as_flag("fit_intercept", self.fit_intercept)
 		rng = as_generator(self.random_state)
 
-		X = as_matrix(X)
-		solver = self._choose_solver(X, penalized=alpha > 0 and l1_ratio > 0)
-		classes, codes = as_single_labels(y, len(X))
-		weights = as_nonnegative_weights(sample_weight, len(X), allow_scalar=True)
+		x = as_matrix(x)
+		solver = self._choose_solver(x, penalized=alpha > 0 and l1_ratio > 0)
+		classes, codes = as_single_labels(y, len(x))
+		weights = as_nonnegative_weights(sample_weight, len(x), allow_scalar=True)
 		weights = weights * class_sample_weights(
 			self.class_weight, [classes], codes[:, np.newaxis], weights
 		)
@@ -88,7 +88,7 @@ class LogisticRegression(LogProbabilityClassifier):
 			raise ValueError("The class weights leave no sample with a weight")
 
 		l1, l2 = alpha * l1_ratio / weights.sum(), alpha * (1 - l1_ratio) / weights.sum()
-		samples = X.astype(np.float64)
+		samples = x.astype(np.float64)
 		objective = LogisticObjective(
 			samples,
 			codes,
@@ -98,7 +98,7 @@ class LogisticRegression(LogProbabilityClassifier):
 			l2=l2,
 			fit_intercept=fit_intercept,
 		)
-		start = self._start(objective, X.shape[1], fit_intercept=fit_intercept)
+		start = self._start(objective, x.shape[1], fit_intercept=fit_intercept)
 
 		match solver:
 			case "lbfgs":
@@ -124,7 +124,7 @@ class LogisticRegression(LogProbabilityClassifier):
 					rng=rng,
 				)
 
-		self._store(minimum, objective, X)
+		self._store(minimum, objective, x)
 		self.classes_ = classes
 		self.solver_ = solver
 		if not minimum.converged:
@@ -136,25 +136,25 @@ class LogisticRegression(LogProbabilityClassifier):
 
 		return self
 
-	def decision_function(self, X: ArrayLike) -> np.ndarray:
+	def decision_function(self, x: ArrayLike) -> np.ndarray:
 		"""Raw score of each class, or of the second one alone if there are two."""
-		scores = self._as_new_samples(X) @ self.coef_.T + self.intercept_
+		scores = self._as_new_samples(x) @ self.coef_.T + self.intercept_
 
 		return scores[:, 0] if len(self.coef_) == 1 else scores
 
-	def predict_proba(self, X: ArrayLike) -> np.ndarray:
+	def predict_proba(self, x: ArrayLike) -> np.ndarray:
 		"""Probability of each class."""
-		scores = self.decision_function(X)
+		scores = self.decision_function(x)
 		if scores.ndim == 1:
 			return np.stack([sigmoid(-scores), sigmoid(scores)], axis=1)
 
 		return softmax(scores, axis=1)
 
-	def _choose_solver(self, X: np.ndarray, *, penalized: bool) -> _Solver:
+	def _choose_solver(self, x: np.ndarray, *, penalized: bool) -> _Solver:
 		if self.solver == "auto":
 			if not penalized:
 				return "lbfgs"
-			return "newton-cd-gram" if X.shape[0] >= X.shape[1] else "newton-cd"
+			return "newton-cd-gram" if x.shape[0] >= x.shape[1] else "newton-cd"
 
 		check_choice("solver", self.solver, ("auto", *get_args(_Solver.__value__)))
 		if self.l1_ratio > 0 and self.solver not in _ABSOLUTE_SOLVERS:
@@ -182,17 +182,17 @@ class LogisticRegression(LogProbabilityClassifier):
 
 		return start.astype(np.float64).ravel()
 
-	def _store(self, minimum: Minimum, objective: LogisticObjective, X: np.ndarray) -> None:
+	def _store(self, minimum: Minimum, objective: LogisticObjective, x: np.ndarray) -> None:
 		coefficients = minimum.x.reshape(objective.n_outputs, -1)
 		if objective.n_outputs > 1:
 			# What every class shares has no effect on the loss, so only a penalty determines it.
 			free = (objective.l1 + objective.l2).reshape(coefficients.shape)[0] == 0
 			coefficients = coefficients - np.where(free, coefficients.mean(axis=0), 0)
 
-		coefficients = coefficients.astype(X.dtype)
-		n_features = X.shape[1]
+		coefficients = coefficients.astype(x.dtype)
+		n_features = x.shape[1]
 		self.coef_ = coefficients[:, :n_features]
-		self.intercept_ = np.zeros(objective.n_outputs, X.dtype)
+		self.intercept_ = np.zeros(objective.n_outputs, x.dtype)
 		if coefficients.shape[1] > n_features:
 			self.intercept_ = coefficients[:, n_features]
 		self.n_iter_ = np.array([minimum.n_iter])

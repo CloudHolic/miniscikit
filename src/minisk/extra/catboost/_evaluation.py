@@ -101,11 +101,11 @@ def evaluation_pairs(eval_set: EvalSets | None) -> list[tuple[ArrayLike, ArrayLi
 		return []
 	if not isinstance(pairs, list) or not all(isinstance(pair, tuple) for pair in pairs):
 		raise ValueError(
-			f"Invalid type of 'eval_set': {type(eval_set)}, while expected (X, y) or a list thereof"
+			f"Invalid type of 'eval_set': {type(eval_set)}, while expected (x, y) or a list thereof"
 		)
 	for pair in pairs:
 		if len(pair) != 2 or any(part is None for part in pair):
-			raise ValueError(f"'eval_set' must consist of pairs (X, y), got {len(pair)} parts")
+			raise ValueError(f"'eval_set' must consist of pairs (x, y), got {len(pair)} parts")
 
 	return pairs
 
@@ -120,9 +120,9 @@ def evaluation_sets(
 	"""Evaluation sets by the names under which their metrics are recorded."""
 	found = {}
 
-	for number, ((X, y), group_id) in enumerate(zip(pairs, group_ids, strict=True)):
+	for number, ((x, y), group_id) in enumerate(zip(pairs, group_ids, strict=True)):
 		name = "validation" if len(pairs) == 1 else f"validation_{number}"
-		samples = as_samples(as_table(X, one_row=False), categorical)
+		samples = as_samples(as_table(x, one_row=False), categorical)
 		if samples.n_features != n_features:
 			raise ValueError(
 				f"Training data have {n_features} features, but {name} has {samples.n_features}"

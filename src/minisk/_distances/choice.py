@@ -115,7 +115,7 @@ def _variances(given: ArrayLike | None, n_features: int, data: np.ndarray | None
 
 		return variances
 	if data is None:
-		raise ValueError('metric="seuclidean" needs V if Y is given')
+		raise ValueError('metric="seuclidean" needs V if y is given')
 
 	# A constant feature adds nothing to a distance, whatever it is divided by.
 	constant = np.ptp(data, axis=0) == 0
@@ -137,11 +137,11 @@ def _whitening(
 	if "V" in parameters:
 		return _root("V", as_shaped("V", parameters["V"], shape, np.dtype(np.float64)), -0.5)
 	if data is None:
-		raise ValueError('metric="mahalanobis" needs V or VI if Y is given')
+		raise ValueError('metric="mahalanobis" needs V or VI if y is given')
 	if len(data) < 2:
 		raise ValueError('metric="mahalanobis" needs V or VI if there is only 1 sample')
 
-	return _root("The covariance of X", np.cov(data.T).reshape(shape), -0.5)
+	return _root("The covariance of x", np.cov(data.T).reshape(shape), -0.5)
 
 
 def _root(name: str, matrix: np.ndarray, power: float) -> np.ndarray:

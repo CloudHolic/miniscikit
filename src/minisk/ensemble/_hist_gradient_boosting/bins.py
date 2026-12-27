@@ -14,13 +14,13 @@ class Bins:
 
 	def __init__(
 		self,
-		X: np.ndarray,
+		x: np.ndarray,
 		weights: np.ndarray | None,
 		categorical: np.ndarray,
 		max_bins: int,
 		rng: np.random.Generator,
 	) -> None:
-		self.categories = CategoryCodes(X, categorical)
+		self.categories = CategoryCodes(x, categorical)
 		self.n_categories = self.categories.n_categories
 		too_many = np.flatnonzero(self.n_categories > max_bins)
 		if len(too_many):
@@ -29,26 +29,26 @@ class Bins:
 				f"values, more than max_bins={max_bins}"
 			)
 
-		X = self.prepare(X)
-		if len(X) > MAX_BINNED_SAMPLES:
+		x = self.prepare(x)
+		if len(x) > MAX_BINNED_SAMPLES:
 			chances = None if weights is None else weights / weights.sum()
-			rows = rng.choice(len(X), MAX_BINNED_SAMPLES, replace=chances is not None, p=chances)
+			rows = rng.choice(len(x), MAX_BINNED_SAMPLES, replace=chances is not None, p=chances)
 			# The weights already decided how often each sample was drawn.
-			X, weights = X[rows], None
+			x, weights = x[rows], None
 
 		self.thresholds = [
 			np.full(n_categories, -np.inf)
 			if is_categorical
 			else np.append(_edges(column, weights, max_bins), np.inf)
 			for column, is_categorical, n_categories in zip(
-				X.T, categorical, self.n_categories, strict=True
+				x.T, categorical, self.n_categories, strict=True
 			)
 		]
 		self.n_bins = np.array([len(thresholds) for thresholds in self.thresholds])
 
-	def prepare(self, X: np.ndarray) -> np.ndarray:
-		"""Copy of ``X`` with the number of each category, NaN for unknown ones."""
-		prepared = self.categories.encode(X)
+	def prepare(self, x: np.ndarray) -> np.ndarray:
+		"""Copy of ``x`` with the number of each category, NaN for unknown ones."""
+		prepared = self.categories.encode(x)
 
 		# Trees take finite values, and the largest ones share the bins of the infinities.
 		infinite = np.isinf(prepared)

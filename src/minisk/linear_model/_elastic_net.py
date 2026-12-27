@@ -36,7 +36,7 @@ class ElasticNet(LinearRegressor):
 		fit_intercept: bool = True,
 		precompute: bool | ArrayLike = False,
 		max_iter: int = 1000,
-		copy_X: bool = True,
+		copy_x: bool = True,
 		tol: float = 1e-4,
 		warm_start: bool = False,
 		positive: bool = False,
@@ -48,14 +48,14 @@ class ElasticNet(LinearRegressor):
 		self.fit_intercept = fit_intercept
 		self.precompute = precompute
 		self.max_iter = max_iter
-		self.copy_X = copy_X
+		self.copy_x = copy_x
 		self.tol = tol
 		self.warm_start = warm_start
 		self.positive = positive
 		self.random_state = random_state
 		self.selection = selection
 
-	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Find the coefficients of each target by coordinate descent."""
 		alpha = as_real("alpha", self.alpha, low=0)
 		l1_ratio = as_real("l1_ratio", self.l1_ratio, low=0, high=1)
@@ -71,15 +71,15 @@ class ElasticNet(LinearRegressor):
 				UserWarning,
 			)
 
-		data = self._as_centered(X, y, sample_weight, rescale_weights=True)
-		n_samples = len(data.X)
+		data = self._as_centered(x, y, sample_weight, rescale_weights=True)
+		n_samples = len(data.x)
 		gram = self._gram(data)
 		penalty = Penalty(alpha * l1_ratio * n_samples, alpha * (1 - l1_ratio) * n_samples)
 
 		descents = [
 			descend(
 				single_problem(
-					data.X, target, start, penalty, gram, data.X.T @ target, positive=positive
+					data.x, target, start, penalty, gram, data.x.T @ target, positive=positive
 				),
 				tol=tol,
 				max_iter=max_iter,
@@ -108,12 +108,12 @@ class ElasticNet(LinearRegressor):
 			)
 			precompute = True
 
-		return gram_matrix(precompute, data.X)
+		return gram_matrix(precompute, data.x)
 
 	def _starts(self, data: Centered) -> np.ndarray:
-		shape = (data.y.shape[1], data.X.shape[1])
+		shape = (data.y.shape[1], data.x.shape[1])
 		if not as_flag("warm_start", self.warm_start) or not hasattr(self, "coef_"):
-			return np.zeros(shape, data.X.dtype)
+			return np.zeros(shape, data.x.dtype)
 
 		previous = np.atleast_2d(self.coef_)
 		if previous.shape != shape:
@@ -122,7 +122,7 @@ class ElasticNet(LinearRegressor):
 				f"but coef_ has the shape {self.coef_.shape}"
 			)
 
-		return previous.astype(data.X.dtype)
+		return previous.astype(data.x.dtype)
 
 
 class Lasso(ElasticNet):
@@ -134,7 +134,7 @@ class Lasso(ElasticNet):
 		*,
 		fit_intercept: bool = True,
 		precompute: bool | ArrayLike = False,
-		copy_X: bool = True,
+		copy_x: bool = True,
 		max_iter: int = 1000,
 		tol: float = 1e-4,
 		warm_start: bool = False,
@@ -148,7 +148,7 @@ class Lasso(ElasticNet):
 			fit_intercept=fit_intercept,
 			precompute=precompute,
 			max_iter=max_iter,
-			copy_X=copy_X,
+			copy_x=copy_x,
 			tol=tol,
 			warm_start=warm_start,
 			positive=positive,

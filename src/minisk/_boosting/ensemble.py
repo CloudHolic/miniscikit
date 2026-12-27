@@ -43,39 +43,39 @@ class TreeEnsemble:
 		self.trees, self.outputs = self.trees[:n_trees], self.outputs[:n_trees]
 		self.leaf_models, self.weights = self.leaf_models[:n_trees], self.weights[:n_trees]
 
-	def raw(self, X: np.ndarray, start: int = 0, stop: int | None = None) -> np.ndarray:
+	def raw(self, x: np.ndarray, start: int = 0, stop: int | None = None) -> np.ndarray:
 		"""Raw scores of the samples from the base and the trees of rounds ``[start, stop)``."""
-		scores = np.tile(self.base, (len(X), 1))
+		scores = np.tile(self.base, (len(x), 1))
 		for index in self._indices(start, stop):
-			scores += self.weights[index] * self.added(index, X)
+			scores += self.weights[index] * self.added(index, x)
 
 		return scores
 
 	def added(
-		self, index: int, X: np.ndarray, linear_inputs: np.ndarray | None = None
+		self, index: int, x: np.ndarray, linear_inputs: np.ndarray | None = None
 	) -> np.ndarray:
 		"""Unweighted raw scores that tree ``index`` adds to the samples, one column per output."""
 		tree, leaf_model = self.trees[index], self.leaf_models[index]
 		if leaf_model is None:
-			values = tree.predict(X)[:, :, 0]
+			values = tree.predict(x)[:, :, 0]
 		else:
-			values = leaf_model.predict(tree, X, linear_inputs)[:, np.newaxis]
+			values = leaf_model.predict(tree, x, linear_inputs)[:, np.newaxis]
 
 		output = self.outputs[index]
 		if output is None:
 			return values
 
-		added = np.zeros((len(X), len(self.base)))
+		added = np.zeros((len(x), len(self.base)))
 		added[:, output] = values[:, 0]
 
 		return added
 
-	def apply(self, X: np.ndarray, stop: int | None = None) -> np.ndarray:
+	def apply(self, x: np.ndarray, stop: int | None = None) -> np.ndarray:
 		"""Node that each sample reaches in each tree of the first ``stop`` rounds."""
 		indices = self._indices(0, stop)
-		leaves = [self.trees[index].apply(X) for index in indices]
+		leaves = [self.trees[index].apply(x) for index in indices]
 
-		return np.column_stack(leaves) if leaves else np.zeros((len(X), 0), dtype=np.int64)
+		return np.column_stack(leaves) if leaves else np.zeros((len(x), 0), dtype=np.int64)
 
 	def _indices(self, start: int, stop: int | None) -> range:
 		stop = self.n_rounds if stop is None else stop

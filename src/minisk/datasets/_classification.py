@@ -28,7 +28,7 @@ def make_classification(
 	scale: ArrayLike | None = 1.0,
 	shuffle: bool = True,
 	random_state: Seed = None,
-	return_X_y: bool = True,
+	return_x_y: bool = True,
 ) -> tuple[np.ndarray, np.ndarray] | Any:
 	"""Draw samples from clusters that belong to classes, returning them with their class labels."""
 	parameters = locals()
@@ -86,14 +86,14 @@ def make_classification(
 		order = rng.permutation(n_features)
 		samples, kinds = samples[:, order], kinds[order]
 
-	if return_X_y:
+	if return_x_y:
 		return samples, labels
 
 	return Bunch(
 		DESCR=make_classification.__doc__,
 		parameters=parameters,
 		feature_info=kinds.tolist(),
-		X=samples,
+		x=samples,
 		y=labels,
 	)
 

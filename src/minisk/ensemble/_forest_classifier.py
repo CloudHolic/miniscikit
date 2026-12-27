@@ -64,13 +64,13 @@ class RandomForestClassifier(LogProbabilityClassifier, Forest[DecisionTreeClassi
 		self.monotonic_cst = monotonic_cst
 		self.categorical_features = categorical_features
 
-	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Grow each tree on a bootstrap sample with a random subset of features at each split."""
 		self._check_sampling()
-		X = as_matrix(X, allow_nan=True)
+		x = as_matrix(x, allow_nan=True)
 		classes, codes = as_class_codes(y)
-		if len(codes) != len(X):
-			raise ValueError(f"y has {len(codes)} samples, but X has {len(X)}")
+		if len(codes) != len(x):
+			raise ValueError(f"y has {len(codes)} samples, but x has {len(x)}")
 		if self.oob_score and len(classes) > 1 and any(len(output) != 2 for output in classes):
 			raise ValueError("Out-of-bag estimation needs 2 classes in each of several outputs")
 
@@ -83,7 +83,7 @@ class RandomForestClassifier(LogProbabilityClassifier, Forest[DecisionTreeClassi
 				stacklevel=2,
 			)
 
-		weights = as_nonnegative_weights(sample_weight, len(X))
+		weights = as_nonnegative_weights(sample_weight, len(x))
 		weighted = sample_weight is not None
 		subsample_weights = None
 		if self.class_weight == "balanced_subsample":
@@ -99,7 +99,7 @@ class RandomForestClassifier(LogProbabilityClassifier, Forest[DecisionTreeClassi
 
 		params = self._tree_params()
 		self._grow(
-			X,
+			x,
 			codes.astype(np.float64),
 			weights,
 			lambda seed: DecisionTreeClassifier(**params, random_state=seed),
@@ -115,7 +115,7 @@ class RandomForestClassifier(LogProbabilityClassifier, Forest[DecisionTreeClassi
 		if self.oob_score:
 			# Several outputs have 2 classes each, so their probabilities stack.
 			decisions = self._oob_mean(
-				X,
+				x,
 				(len(classes[0]), len(classes)),
 				lambda tree, rows: np.stack(_by_output(tree.predict_proba(rows)), axis=-1),
 			)
@@ -124,10 +124,10 @@ class RandomForestClassifier(LogProbabilityClassifier, Forest[DecisionTreeClassi
 
 		return self
 
-	def predict_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:
+	def predict_proba(self, x: ArrayLike) -> np.ndarray | list[np.ndarray]:
 		"""Mean class probabilities of the trees, 1 array per output if several."""
-		X = self._as_new_samples(X, allow_nan=True)
-		per_tree = [_by_output(tree.predict_proba(X)) for tree in self.estimators_]
+		x = self._as_new_samples(x, allow_nan=True)
+		per_tree = [_by_output(tree.predict_proba(x)) for tree in self.estimators_]
 		means = [np.mean(output, axis=0) for output in zip(*per_tree, strict=True)]
 
 		return means if isinstance(self.classes_, list) else means[0]

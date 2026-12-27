@@ -25,51 +25,51 @@ class StandardScaler(Estimator):
 		self.with_std = with_std
 
 	def fit(
-		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> Self:
 		"""Learn the mean and variance of each feature, forgetting any earlier samples."""
-		X = as_matrix(X, allow_nan=True)
-		self._learn(Moments.of(X, as_weights(sample_weight, len(X))))
+		x = as_matrix(x, allow_nan=True)
+		self._learn(Moments.of(x, as_weights(sample_weight, len(x))))
 
 		return self
 
 	def partial_fit(
-		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> Self:
 		"""Learn from another batch of samples, as if all batches had been fitted at once."""
 		if not hasattr(self, "_moments"):
-			return self.fit(X, y, sample_weight)
+			return self.fit(x, y, sample_weight)
 
-		X = self._as_new_samples(X, allow_nan=True)
-		self._learn(self._moments.merge(Moments.of(X, as_weights(sample_weight, len(X)))))
+		x = self._as_new_samples(x, allow_nan=True)
+		self._learn(self._moments.merge(Moments.of(x, as_weights(sample_weight, len(x)))))
 
 		return self
 
 	def fit_transform(
-		self, X: ArrayLike, y: ArrayLike | None = None, **fit_params: Any
+		self, x: ArrayLike, y: ArrayLike | None = None, **fit_params: Any
 	) -> np.ndarray:
 		"""Fit to the samples and return them standardized."""
-		return self.fit(X, y, **fit_params).transform(X)
+		return self.fit(x, y, **fit_params).transform(x)
 
-	def transform(self, X: ArrayLike, copy: bool | None = None) -> np.ndarray:
+	def transform(self, x: ArrayLike, copy: bool | None = None) -> np.ndarray:
 		"""Standardize the samples, in place if ``copy`` is False and the dtype allows it."""
-		X = self._as_new_samples(X, allow_nan=True, copy=self.copy if copy is None else copy)
+		x = self._as_new_samples(x, allow_nan=True, copy=self.copy if copy is None else copy)
 		if self.with_mean:
-			X -= self.mean_
+			x -= self.mean_
 		if self.with_std:
-			X /= self.scale_
+			x /= self.scale_
 
-		return X
+		return x
 
-	def inverse_transform(self, X: ArrayLike, copy: bool | None = None) -> np.ndarray:
+	def inverse_transform(self, x: ArrayLike, copy: bool | None = None) -> np.ndarray:
 		"""Map standardized samples back to the original scale."""
-		X = self._as_new_samples(X, allow_nan=True, copy=self.copy if copy is None else copy)
+		x = self._as_new_samples(x, allow_nan=True, copy=self.copy if copy is None else copy)
 		if self.with_std:
-			X *= self.scale_
+			x *= self.scale_
 		if self.with_mean:
-			X += self.mean_
+			x += self.mean_
 
-		return X
+		return x
 
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
 		"""Feature names, which are ``x0``, ``x1``, ... unless they are given."""

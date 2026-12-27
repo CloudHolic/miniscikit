@@ -38,9 +38,9 @@ def as_single(values: np.ndarray) -> np.ndarray:
 	return values.astype(np.float32).astype(np.float64)
 
 
-def as_samples(X: ArrayLike, owner: str, *, fitting: bool) -> np.ndarray:
+def as_samples(x: ArrayLike, owner: str, *, fitting: bool) -> np.ndarray:
 	"""Samples as float64, with at least two rows to fit or one to predict, and a column."""
-	samples = np.asarray(X)
+	samples = np.asarray(x)
 	if samples.dtype.kind in "SU":
 		raise ValueError(
 			"dtype='numeric' is not compatible with arrays of bytes/strings."

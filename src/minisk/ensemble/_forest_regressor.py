@@ -57,19 +57,19 @@ class RandomForestRegressor(Regressor, Forest[DecisionTreeRegressor]):
 		self.monotonic_cst = monotonic_cst
 		self.categorical_features = categorical_features
 
-	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Grow each tree on a bootstrap sample with a random subset of features at each split."""
 		self._check_sampling()
-		X = as_matrix(X, allow_nan=True)
+		x = as_matrix(x, allow_nan=True)
 		targets = as_columns(y).astype(np.float64)
-		if len(targets) != len(X):
-			raise ValueError(f"y has {len(targets)} samples, but X has {len(X)}")
+		if len(targets) != len(x):
+			raise ValueError(f"y has {len(targets)} samples, but x has {len(x)}")
 
 		params = self._tree_params()
 		self._grow(
-			X,
+			x,
 			targets,
-			as_nonnegative_weights(sample_weight, len(X)),
+			as_nonnegative_weights(sample_weight, len(x)),
 			lambda seed: DecisionTreeRegressor(**params, random_state=seed),
 			weighted=sample_weight is not None,
 		)
@@ -77,18 +77,18 @@ class RandomForestRegressor(Regressor, Forest[DecisionTreeRegressor]):
 
 		if self.oob_score:
 			predictions = self._oob_mean(
-				X, (self.n_outputs_,), lambda tree, rows: tree.predict(rows).reshape(len(rows), -1)
+				x, (self.n_outputs_,), lambda tree, rows: tree.predict(rows).reshape(len(rows), -1)
 			)
 			self.oob_prediction_ = predictions[:, 0] if self.n_outputs_ == 1 else predictions
 			self.oob_score_ = self._oob_score_of(targets, predictions, _r2)
 
 		return self
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Mean target of the trees, with 1 column per output if several."""
-		X = self._as_new_samples(X, allow_nan=True)
+		x = self._as_new_samples(x, allow_nan=True)
 
-		return np.mean([tree.predict(X) for tree in self.estimators_], axis=0)
+		return np.mean([tree.predict(x) for tree in self.estimators_], axis=0)
 
 
 def _r2(truth: np.ndarray, predicted: np.ndarray) -> float:

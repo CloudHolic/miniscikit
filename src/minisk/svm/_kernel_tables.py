@@ -64,13 +64,13 @@ class KernelTable(Protocol):
 class FormulaTable:
 	"""Kernels computed from the features."""
 
-	def __init__(self, formula: Formula, X: np.ndarray) -> None:
+	def __init__(self, formula: Formula, x: np.ndarray) -> None:
 		self._formula = formula
-		self._X = X
-		self._squares = np.vecdot(X, X)
+		self._x = x
+		self._squares = np.vecdot(x, x)
 
 	def __len__(self) -> int:
-		return len(self._X)
+		return len(self._x)
 
 	def diagonal(self) -> np.ndarray:
 		"""Kernel of each sample with itself."""
@@ -78,15 +78,15 @@ class FormulaTable:
 
 	def column(self, i: int) -> np.ndarray:
 		"""Kernel of each sample with one of them."""
-		return self._formula.of_products(self._X @ self._X[i], self._squares, self._squares[i])
+		return self._formula.of_products(self._x @ self._x[i], self._squares, self._squares[i])
 
 	def block(self, rows: slice, columns: np.ndarray) -> np.ndarray:
 		"""Kernels of some samples with others."""
-		return self._formula.between(self._X[rows], self._X[columns])
+		return self._formula.between(self._x[rows], self._x[columns])
 
 	def take(self, rows: np.ndarray) -> Self:
 		"""The table of some of the samples."""
-		return type(self)(self._formula, self._X[rows])
+		return type(self)(self._formula, self._x[rows])
 
 
 class MatrixTable:

@@ -117,7 +117,7 @@ class CatBoostRegressor(CatBoostBase):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike | None = None,
 		cat_features: list[int] | np.ndarray | None = None,
 		*,
@@ -135,7 +135,7 @@ class CatBoostRegressor(CatBoostBase):
 			"early_stopping_rounds": early_stopping_rounds,
 		}
 
-		return self._fit(X, y, cat_features, sample_weight, baseline, eval_set, settings)
+		return self._fit(x, y, cat_features, sample_weight, baseline, eval_set, settings)
 
 	def predict(
 		self,
@@ -161,9 +161,9 @@ class CatBoostRegressor(CatBoostBase):
 		"""Predictions of the trees from ``ntree_start`` on, after every ``eval_period`` more."""
 		return self._staged(data, prediction_type, ntree_start, ntree_end, eval_period)
 
-	def score(self, X: ArrayLike, y: ArrayLike) -> float:
+	def score(self, x: ArrayLike, y: ArrayLike) -> float:
 		"""Coefficient of determination of all the targets taken together."""
-		predicted = self.predict(X)
+		predicted = self.predict(x)
 		truth = as_targets(y, len(predicted))
 		if self._checked().loss_name == "RMSEWithUncertainty":
 			predicted = predicted[:, 0]

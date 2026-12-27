@@ -4,24 +4,24 @@ import numpy as np
 
 
 def partial_svd(
-	X: np.ndarray, k: int, *, tol: float, rng: np.random.Generator
+	x: np.ndarray, k: int, *, tol: float, rng: np.random.Generator
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 	"""``k`` largest singular triplets by Golub-Kahan-Lanczos bidiagonalization."""
-	if X.shape[0] < X.shape[1]:
-		u, s, vt = partial_svd(X.T, k, tol=tol, rng=rng)
+	if x.shape[0] < x.shape[1]:
+		u, s, vt = partial_svd(x.T, k, tol=tol, rng=rng)
 		return vt.T, s, u.T
 
-	n_rows, n_cols = X.shape
-	tiny = float(np.finfo(X.dtype).eps * np.linalg.norm(X))
-	threshold = max(tol, float(np.finfo(X.dtype).eps))
+	n_rows, n_cols = x.shape
+	tiny = float(np.finfo(x.dtype).eps * np.linalg.norm(x))
+	threshold = max(tol, float(np.finfo(x.dtype).eps))
 
-	left = np.zeros((n_cols, n_rows), X.dtype)
-	right = np.zeros((n_cols, n_cols), X.dtype)
+	left = np.zeros((n_cols, n_rows), x.dtype)
+	right = np.zeros((n_cols, n_cols), x.dtype)
 
-	alpha = np.zeros(n_cols, X.dtype)
-	beta = np.zeros(n_cols, X.dtype)
+	alpha = np.zeros(n_cols, x.dtype)
+	beta = np.zeros(n_cols, x.dtype)
 
-	start = rng.uniform(-1, 1, n_cols).astype(X.dtype)
+	start = rng.uniform(-1, 1, n_cols).astype(x.dtype)
 	right[0] = start / np.linalg.norm(start)
 
 	done = 0
@@ -29,10 +29,10 @@ def partial_svd(
 
 	while True:
 		for j in range(done, steps):
-			w = X @ right[j] - (beta[j - 1] * left[j - 1] if j else 0)
+			w = x @ right[j] - (beta[j - 1] * left[j - 1] if j else 0)
 			alpha[j], left[j] = _extend(w, left[:j], tiny, rng)
 			if j + 1 < n_cols:
-				w = X.T @ left[j] - alpha[j] * right[j]
+				w = x.T @ left[j] - alpha[j] * right[j]
 				beta[j], right[j + 1] = _extend(w, right[: j + 1], tiny, rng)
 
 		done = steps

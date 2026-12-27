@@ -16,16 +16,16 @@ class Clustering(NamedTuple):
 	n_iter: int
 
 
-def assign(X: np.ndarray, centers: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def assign(x: np.ndarray, centers: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 	"""Nearest center of each sample and the squared distance to it."""
-	distances = euclidean_distances(X, centers, squared=True)
+	distances = euclidean_distances(x, centers, squared=True)
 	labels = distances.argmin(axis=1)
 
-	return labels, distances[np.arange(len(X)), labels]
+	return labels, distances[np.arange(len(x)), labels]
 
 
 def cluster_means(
-	X: np.ndarray,
+	x: np.ndarray,
 	weights: np.ndarray,
 	labels: np.ndarray,
 	distances: np.ndarray,
@@ -41,7 +41,7 @@ def cluster_means(
 		labels[np.argsort(-distances, kind="stable")[: len(empty)]] = empty
 		totals = np.bincount(labels, weights=weights, minlength=n_clusters)
 
-	weighted = X * weights[:, np.newaxis]
+	weighted = x * weights[:, np.newaxis]
 	sums = [np.bincount(labels, weights=column, minlength=n_clusters) for column in weighted.T]
 	means = np.divide(
 		np.stack(sums, axis=1),

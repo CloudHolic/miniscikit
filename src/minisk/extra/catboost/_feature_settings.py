@@ -138,4 +138,4 @@ def _index(name: str, value: object, n_features: int) -> int:
 
 def _check_index(name: str, feature: int, n_features: int) -> None:
 	if not 0 <= feature < n_features:
-		raise ValueError(f"{name} refers to feature {feature}, but X has {n_features} features")
+		raise ValueError(f"{name} refers to feature {feature}, but x has {n_features} features")

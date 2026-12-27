@@ -9,13 +9,13 @@ class Bins:
 	"""Bins of each feature, with each sample's bin and the threshold after each bin."""
 
 	def __init__(
-		self, X: np.ndarray, weights: np.ndarray, max_bin: int, n_categories: np.ndarray
+		self, x: np.ndarray, weights: np.ndarray, max_bin: int, n_categories: np.ndarray
 	) -> None:
 		self.thresholds: list[np.ndarray] = []
 		codes = []
 
 		# A value goes left of a cut below it, so the trees store the float32 just below the cut.
-		for column, count in zip(X.T, n_categories, strict=True):
+		for column, count in zip(x.T, n_categories, strict=True):
 			missing = np.isnan(column)
 			if count:
 				self.thresholds.append(np.full(count, -np.inf))
@@ -26,7 +26,7 @@ class Bins:
 			self.thresholds.append(np.nextafter(cut, np.float32(-np.inf)).astype(np.float64))
 			codes.append(np.where(missing, len(cut), np.searchsorted(cut[:-1], column, "right")))
 
-		self.codes = np.column_stack(codes) if codes else np.zeros((len(X), 0), dtype=np.intp)
+		self.codes = np.column_stack(codes) if codes else np.zeros((len(x), 0), dtype=np.intp)
 
 
 def _cuts(values: np.ndarray, weights: np.ndarray, max_bin: int) -> np.ndarray:

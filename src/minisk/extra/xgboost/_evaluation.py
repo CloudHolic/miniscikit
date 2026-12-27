@@ -189,8 +189,8 @@ def paired_eval_sets(
 	paired: list[GivenSet] = []
 	groups = [None] * len(sets) if queries is None else queries
 
-	for (X, y), weight, margin, query in zip(sets, weights, margins, groups, strict=True):
-		samples = np.asarray(X)
+	for (x, y), weight, margin, query in zip(sets, weights, margins, groups, strict=True):
+		samples = np.asarray(x)
 		paired.append((samples, as_target_columns(y, len(samples)), weight, margin, query))
 
 	return paired
@@ -201,8 +201,8 @@ def evaluation_sets(
 ) -> list[EvaluationSet]:
 	"""Evaluation sets as the training reads them, whose raw scores start from ``base``."""
 	sets = []
-	for X, targets, sample_weight, base_margin, query in given:
-		samples = categories.encode(as_samples(X, missing, fitting=False))
+	for x, targets, sample_weight, base_margin, query in given:
+		samples = categories.encode(as_samples(x, missing, fitting=False))
 		if samples.shape[1] != len(categories.counts):
 			raise ValueError(
 				f"Feature shape mismatch, expected: {len(categories.counts)}, "

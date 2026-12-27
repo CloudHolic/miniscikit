@@ -325,7 +325,7 @@ class CatBoostBase(Estimator):
 		if self._fitted is not None and is_ranking(self._fitted.loss_name):
 			raise AttributeError(
 				"The importance for a ranking loss needs samples: use get_feature_importance"
-				"(data=(X, y), group_id=...)"
+				"(data=(x, y), group_id=...)"
 			)
 
 		return None if self._fitted is None else self.get_feature_importance()
@@ -333,7 +333,7 @@ class CatBoostBase(Estimator):
 	def get_feature_importance(
 		self,
 		data: Data | None = None,
-		type: EFstrType | str = EFstrType.FeatureImportance,
+		importance_type: EFstrType | str = EFstrType.FeatureImportance,
 		*,
 		sample_weight: ArrayLike | None = None,
 		baseline: ArrayLike | None = None,
@@ -361,11 +361,11 @@ class CatBoostBase(Estimator):
 			sage_detect_convergence=sage_detect_convergence,
 		)
 
-		return feature_importance(self._checked(), type, arguments)
+		return feature_importance(self._checked(), importance_type, arguments)
 
 	def _fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike | None,
 		cat_features: list[int] | np.ndarray | None,
 		sample_weight: ArrayLike | None,
@@ -380,7 +380,7 @@ class CatBoostBase(Estimator):
 
 		known = list(inspect.signature(type(self)).parameters)
 		given = with_fit_settings(canonical(self._given, known), settings)
-		table = as_table(X, one_row=False)
+		table = as_table(x, one_row=False)
 		categorical = self._categorical(
 			given.get("cat_features"), cat_features, np.shape(table)[-1]
 		)

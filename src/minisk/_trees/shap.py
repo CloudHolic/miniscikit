@@ -19,14 +19,14 @@ class _Path:
 
 
 def tree_contributions(
-	tree: Tree, X: np.ndarray, covers: np.ndarray, players: np.ndarray, n_players: int
+	tree: Tree, x: np.ndarray, covers: np.ndarray, players: np.ndarray, n_players: int
 ) -> np.ndarray:
 	"""Contribution of each player to each output of each sample, and last their base."""
 	values = tree.value[:, :, 0]
-	contributions = np.zeros((len(X), values.shape[1], n_players + 1))
+	contributions = np.zeros((len(x), values.shape[1], n_players + 1))
 	contributions[:, :, -1] = expected_values(tree, covers)[0]
 
-	for leaf, path in _paths(tree, X, covers, players):
+	for leaf, path in _paths(tree, x, covers, players):
 		for index in range(1, len(path.players)):
 			weight = _unwound_sum(path, index) * (path.ones[index] - path.zeros[index])
 			contributions[:, :, path.players[index]] += weight[:, np.newaxis] * values[leaf]
@@ -35,13 +35,13 @@ def tree_contributions(
 
 
 def tree_interactions(
-	tree: Tree, X: np.ndarray, covers: np.ndarray, players: np.ndarray, n_players: int
+	tree: Tree, x: np.ndarray, covers: np.ndarray, players: np.ndarray, n_players: int
 ) -> np.ndarray:
 	"""Half of the interaction of each two players in each output of each sample."""
 	values = tree.value[:, :, 0]
-	interactions = np.zeros((len(X), values.shape[1], n_players, n_players))
+	interactions = np.zeros((len(x), values.shape[1], n_players, n_players))
 
-	for leaf, path in _paths(tree, X, covers, players):
+	for leaf, path in _paths(tree, x, covers, players):
 		for index in range(2, len(path.players)):
 			rest, player = _unwind(path, index), path.players[index]
 			effect = (path.ones[index] - path.zeros[index]) / 2
@@ -77,16 +77,16 @@ def _share(covers: np.ndarray, child: int, node: int) -> float:
 
 
 def _paths(
-	tree: Tree, X: np.ndarray, covers: np.ndarray, players: np.ndarray
+	tree: Tree, x: np.ndarray, covers: np.ndarray, players: np.ndarray
 ) -> Iterator[tuple[int, _Path]]:
 	"""Leaves that a sample or any cover reaches, each with the path to it."""
-	start = _Path([], [], np.zeros((0, len(X))), np.zeros((0, len(X))))
+	start = _Path([], [], np.zeros((0, len(x))), np.zeros((0, len(x))))
 
-	return _paths_below(tree, X, covers, players, 0, _extend(start, 1.0, np.ones(len(X)), -1))
+	return _paths_below(tree, x, covers, players, 0, _extend(start, 1.0, np.ones(len(x)), -1))
 
 
 def _paths_below(
-	tree: Tree, X: np.ndarray, covers: np.ndarray, players: np.ndarray, node: int, path: _Path
+	tree: Tree, x: np.ndarray, covers: np.ndarray, players: np.ndarray, node: int, path: _Path
 ) -> Iterator[tuple[int, _Path]]:
 	left, right = int(tree.children_left[node]), int(tree.children_right[node])
 	if left == -1:
@@ -94,9 +94,9 @@ def _paths_below(
 		return
 
 	split = int(tree.feature[node])
-	goes = goes_left(tree, X[:, split], np.full(len(X), node))
+	goes = goes_left(tree, x[:, split], np.full(len(x), node))
 	player = int(players[split])
-	incoming_zero, incoming_one = 1.0, np.ones(len(X))
+	incoming_zero, incoming_one = 1.0, np.ones(len(x))
 
 	# A player met again is taken out of the path and put back with both splits combined.
 	if player in path.players:
@@ -109,7 +109,7 @@ def _paths_below(
 		reached = incoming_one * follows
 		if share > 0 or reached.any():
 			below = _extend(path, share, reached, player)
-			yield from _paths_below(tree, X, covers, players, child, below)
+			yield from _paths_below(tree, x, covers, players, child, below)
 
 
 def _extend(path: _Path, zero: float, one: np.ndarray, player: int) -> _Path:

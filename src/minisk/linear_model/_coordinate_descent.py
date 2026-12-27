@@ -124,17 +124,17 @@ class SampleProblem(_SingleTarget):
 
 	def __init__(
 		self,
-		X: np.ndarray,
+		x: np.ndarray,
 		y: np.ndarray,
 		start: np.ndarray,
 		penalty: Penalty,
 		*,
 		positive: bool,
 	) -> None:
-		super().__init__((X**2).sum(axis=0), y, start, penalty, positive=positive)
+		super().__init__((x**2).sum(axis=0), y, start, penalty, positive=positive)
 		self._y = y
-		self._rows = np.ascontiguousarray(X.T)
-		self._residual = y - X @ self.coefficients
+		self._rows = np.ascontiguousarray(x.T)
+		self._residual = y - x @ self.coefficients
 
 	def _correlation(self, j: int) -> float:
 		return float(self._rows[j] @ self._residual)
@@ -182,11 +182,11 @@ class GramProblem(_SingleTarget):
 class JointProblem(Problem):
 	"""Least squares for several targets, whose coefficients of a feature vanish together."""
 
-	def __init__(self, X: np.ndarray, y: np.ndarray, start: np.ndarray, penalty: Penalty) -> None:
-		super().__init__((X**2).sum(axis=0), y, start, penalty)
+	def __init__(self, x: np.ndarray, y: np.ndarray, start: np.ndarray, penalty: Penalty) -> None:
+		super().__init__((x**2).sum(axis=0), y, start, penalty)
 		self._y = y
-		self._rows = np.ascontiguousarray(X.T)
-		self._residual = y - X @ self.coefficients
+		self._rows = np.ascontiguousarray(x.T)
+		self._residual = y - x @ self.coefficients
 
 	def update(self, j: int) -> tuple[float, float]:
 		"""Minimize over the coefficients of a feature, and return their change and their size."""
@@ -217,7 +217,7 @@ class JointProblem(Problem):
 
 
 def single_problem(
-	X: np.ndarray,
+	x: np.ndarray,
 	y: np.ndarray,
 	start: np.ndarray,
 	penalty: Penalty,
@@ -228,7 +228,7 @@ def single_problem(
 ) -> Problem:
 	"""Problem of one target, on the products of the features if there is a Gram matrix."""
 	if gram is None:
-		return SampleProblem(X, y, start, penalty, positive=positive)
+		return SampleProblem(x, y, start, penalty, positive=positive)
 
 	return GramProblem(gram, products, y, start, penalty, positive=positive)
 

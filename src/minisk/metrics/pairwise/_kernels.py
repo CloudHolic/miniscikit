@@ -9,16 +9,16 @@ from minisk.metrics.pairwise._inputs import as_pair
 
 
 def linear_kernel(
-	X: ArrayLike, Y: ArrayLike | None = None, dense_output: bool = True
+	x: ArrayLike, y: ArrayLike | None = None, dense_output: bool = True
 ) -> np.ndarray:
 	"""The linear kernel ``x @ y``."""
-	X, Y = as_pair(X, Y)
-	return X @ Y.T
+	x, y = as_pair(x, y)
+	return x @ y.T
 
 
 def polynomial_kernel(
-	X: ArrayLike,
-	Y: ArrayLike | None = None,
+	x: ArrayLike,
+	y: ArrayLike | None = None,
 	degree: float = 3,
 	gamma: float | None = None,
 	coef0: float = 1,
@@ -27,15 +27,15 @@ def polynomial_kernel(
 	if degree < 1:
 		raise ValueError(f"degree must be at least 1, got {degree}")
 
-	X, Y = as_pair(X, Y)
-	return polynomial(X @ Y.T, gamma=_resolve_gamma(gamma, X.shape[1]), coef0=coef0, degree=degree)
+	x, y = as_pair(x, y)
+	return polynomial(x @ y.T, gamma=_resolve_gamma(gamma, x.shape[1]), coef0=coef0, degree=degree)
 
 
-def rbf_kernel(X: ArrayLike, Y: ArrayLike | None = None, gamma: float | None = None) -> np.ndarray:
+def rbf_kernel(x: ArrayLike, y: ArrayLike | None = None, gamma: float | None = None) -> np.ndarray:
 	"""The Gaussian kernel ``exp(-gamma * ||x - y||^2)``."""
-	X, Y = as_pair(X, Y)
+	x, y = as_pair(x, y)
 	return gaussian(
-		euclidean_distances(X, Y, squared=True), gamma=_resolve_gamma(gamma, X.shape[1])
+		euclidean_distances(x, y, squared=True), gamma=_resolve_gamma(gamma, x.shape[1])
 	)
 
 

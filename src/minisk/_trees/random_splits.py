@@ -16,7 +16,7 @@ class RandomSplits(CandidateSplits):
 
 	def __init__(
 		self,
-		X: np.ndarray,
+		x: np.ndarray,
 		measure: Measure,
 		rules: SplitRules,
 		min_samples_leaf: int,
@@ -26,7 +26,7 @@ class RandomSplits(CandidateSplits):
 		rng: np.random.Generator,
 	) -> None:
 		super().__init__(
-			X, measure, rules, min_samples_leaf, min_weight_leaf, n_categories, directions
+			x, measure, rules, min_samples_leaf, min_weight_leaf, n_categories, directions
 		)
 		self.rng = rng
 
@@ -71,7 +71,7 @@ class RandomSplits(CandidateSplits):
 		return FeatureBests(features, gains, split)
 
 	def _draw_numeric(self, rows: np.ndarray, feature: int) -> _Candidate:
-		values = self.X[rows, feature]
+		values = self.x[rows, feature]
 		missing = np.isnan(values)
 		low, high = float(values[~missing].min()), float(values[~missing].max())
 
@@ -90,7 +90,7 @@ class RandomSplits(CandidateSplits):
 		return threshold, missing_go_to_left, left, None
 
 	def _draw_categorical(self, rows: np.ndarray, feature: int) -> _Candidate:
-		values = self.X[rows, feature]
+		values = self.x[rows, feature]
 		missing = np.isnan(values)
 		codes = values[~missing].astype(np.intp)
 		n_categories = int(self.n_categories[feature])

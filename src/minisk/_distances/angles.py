@@ -10,11 +10,11 @@ class Cosine(Metric):
 
 	obeys_triangle = False
 
-	def prepare(self, X: np.ndarray) -> np.ndarray:
+	def prepare(self, x: np.ndarray) -> np.ndarray:
 		"""Samples divided by their norms, except those of norm 0."""
 		# The squares of the largest and smallest values would overflow or vanish.
-		sizes = np.abs(X).max(axis=1, keepdims=True)
-		scaled = X / np.where(sizes == 0, 1, sizes)
+		sizes = np.abs(x).max(axis=1, keepdims=True)
+		scaled = x / np.where(sizes == 0, 1, sizes)
 		norms = np.linalg.norm(scaled, axis=1, keepdims=True)
 
 		return scaled / np.where(norms == 0, 1, norms)
@@ -41,10 +41,10 @@ class Correlation(Cosine):
 	def __init__(self, weights: np.ndarray) -> None:
 		self.weights = weights
 
-	def prepare(self, X: np.ndarray) -> np.ndarray:
+	def prepare(self, x: np.ndarray) -> np.ndarray:
 		"""Samples less their mean, divided by the norm of that."""
-		constant = np.ptp(X[:, self.weights > 0], axis=1) == 0
-		centered = X - np.average(X, axis=1, weights=self.weights)[:, np.newaxis]
+		constant = np.ptp(x[:, self.weights > 0], axis=1) == 0
+		centered = x - np.average(x, axis=1, weights=self.weights)[:, np.newaxis]
 		prepared = super().prepare(centered * np.sqrt(self.weights))
 		prepared[constant] = np.nan
 
@@ -54,14 +54,14 @@ class Correlation(Cosine):
 class Haversine(Metric):
 	"""Angle between points on a sphere, given as latitude and longitude in radians."""
 
-	def prepare(self, X: np.ndarray) -> np.ndarray:
+	def prepare(self, x: np.ndarray) -> np.ndarray:
 		"""Samples as given, which must have 2 features."""
-		if X.shape[1] != 2:
+		if x.shape[1] != 2:
 			raise ValueError(
-				f'metric="haversine" needs latitude and longitude, got {X.shape[1]} features'
+				f'metric="haversine" needs latitude and longitude, got {x.shape[1]} features'
 			)
 
-		return X
+		return x
 
 	def between(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
 		"""Distances along the last axis of arrays that broadcast."""

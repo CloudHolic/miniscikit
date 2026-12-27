@@ -45,11 +45,11 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 	monotonic_cst: ArrayLike | None
 	categorical_features: ArrayLike | str | None
 
-	def apply(self, X: ArrayLike) -> np.ndarray:
+	def apply(self, x: ArrayLike) -> np.ndarray:
 		"""Leaf that each sample reaches in each tree."""
-		X = self._as_new_samples(X, allow_nan=True)
+		x = self._as_new_samples(x, allow_nan=True)
 
-		return np.column_stack([tree.apply(X) for tree in self.estimators_])
+		return np.column_stack([tree.apply(x) for tree in self.estimators_])
 
 	@property
 	def feature_importances_(self) -> np.ndarray:
@@ -81,7 +81,7 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 
 	def _grow(
 		self,
-		X: np.ndarray,
+		x: np.ndarray,
 		targets: np.ndarray,
 		weights: np.ndarray,
 		new_tree: Callable[[int], T],
@@ -94,7 +94,7 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 		estimators, samples = (list(self.estimators_), list(self._samples)) if fitted else ([], [])
 		self._check_growth(len(estimators), fitted=fitted)
 
-		size = self._drawn_size(len(X), float(weights.sum()) if weighted else None)
+		size = self._drawn_size(len(x), float(weights.sum()) if weighted else None)
 		probabilities = weights / weights.sum()
 		drawn_seeds = as_generator(self.random_state).integers(MAX_SEED, size=self.n_estimators)
 
@@ -102,19 +102,19 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 			# The weights decide how often each sample is drawn, so a tree only counts the draws.
 			if self.bootstrap:
 				rng = np.random.default_rng(seed)
-				rows = rng.choice(len(X), size=size, p=probabilities)
-				repeats = np.bincount(rows, minlength=len(X))
+				rows = rng.choice(len(x), size=size, p=probabilities)
+				repeats = np.bincount(rows, minlength=len(x))
 				tree_weights = repeats.astype(np.float64)
 			else:
-				rows, repeats, tree_weights = np.arange(len(X)), np.ones(len(X)), weights
+				rows, repeats, tree_weights = np.arange(len(x)), np.ones(len(x)), weights
 			if subsample_weights is not None:
 				tree_weights = tree_weights * subsample_weights(repeats)
 
-			estimators.append(new_tree(seed).fit(X, targets, tree_weights))
+			estimators.append(new_tree(seed).fit(x, targets, tree_weights))
 			samples.append(rows.astype(np.int32))
 
 		self.estimators_, self._samples = estimators, samples
-		self.n_features_in_ = X.shape[1]
+		self.n_features_in_ = x.shape[1]
 		self.n_outputs_ = targets.shape[1]
 		self.is_categorical_ = estimators[-1].is_categorical_
 
@@ -180,19 +180,19 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 
 	def _oob_mean(
 		self,
-		X: np.ndarray,
+		x: np.ndarray,
 		shape: tuple[int, ...],
 		prediction: Callable[[T, np.ndarray], np.ndarray],
 	) -> np.ndarray:
 		"""Mean ``prediction`` of each sample by the trees that did not draw it, 0 if none."""
-		n_samples = len(X)
+		n_samples = len(x)
 		totals = np.zeros((n_samples, *shape))
 		n_votes = np.zeros(n_samples)
 
 		for tree, rows in zip(self.estimators_, self._samples, strict=True):
 			unused = np.bincount(rows, minlength=n_samples) == 0
 			if unused.any():
-				totals[unused] += prediction(tree, X[unused])
+				totals[unused] += prediction(tree, x[unused])
 				n_votes[unused] += 1
 
 		if not n_votes.all():

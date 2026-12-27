@@ -88,7 +88,7 @@ class HistGradientBoosting(Estimator):
 	def _fit(
 		self, data: Samples, given: Samples | None, objective: Objective, *, stratified: bool
 	) -> None:
-		n_samples, n_features = data.X.shape
+		n_samples, n_features = data.x.shape
 		categorical = as_categorical_mask(self.categorical_features, n_features)
 		params = self._training_params(n_features, categorical, objective)
 		max_iter = as_integer("max_iter", self.max_iter, low=1)
@@ -113,7 +113,7 @@ class HistGradientBoosting(Estimator):
 		if not continued:
 			self._ensemble = TreeEnsemble(objective.start(data))
 			self._bins = Bins(
-				data.X,
+				data.x,
 				data.weights,
 				np.zeros(n_features, dtype=bool) if categorical is None else categorical,
 				max_bins,
@@ -130,7 +130,7 @@ class HistGradientBoosting(Estimator):
 		self.do_early_stopping_ = stops_early
 
 		parts = [data] if validation is None else [data, validation]
-		scores = [self._raw_scores(part.X) for part in parts]
+		scores = [self._raw_scores(part.x) for part in parts]
 		stopping = None
 		if stops_early:
 			rows: list[np.ndarray | slice] = [slice(None)] * len(parts)
@@ -193,7 +193,7 @@ class HistGradientBoosting(Estimator):
 
 		stops_early = as_flag("early_stopping", self.early_stopping)
 		if given is not None and not stops_early:
-			raise ValueError("X_val is only used for early stopping, but early_stopping is False")
+			raise ValueError("x_val is only used for early stopping, but early_stopping is False")
 
 		return stops_early
 
@@ -213,11 +213,11 @@ class HistGradientBoosting(Estimator):
 		truth, weights = self._truth(samples.y), samples.weights
 		if not isinstance(scoring, str):
 			if weights is None:
-				return float(scoring(self, samples.X, truth))
+				return float(scoring(self, samples.x, truth))
 			if not takes_weights(scoring):
 				raise ValueError(f"The function {scoring!r} does not support sample weights")
 
-			return float(scoring(self, samples.X, truth, sample_weight=weights))
+			return float(scoring(self, samples.x, truth, sample_weight=weights))
 
 		weights = np.ones(len(truth)) if weights is None else weights
 		if scoring == "roc_auc":
@@ -268,26 +268,26 @@ class HistGradientBoosting(Estimator):
 		if type(objective) is not type(self._objective):
 			raise ValueError("warm_start needs the loss of the last fit")
 
-	def _raw_scores(self, X: np.ndarray) -> RawScores:
-		start = np.tile(self._ensemble.base, (len(X), 1))
-		scores = RawScores(self._bins.prepare(X), start, keep_trees=False)
+	def _raw_scores(self, x: np.ndarray) -> RawScores:
+		start = np.tile(self._ensemble.base, (len(x), 1))
+		scores = RawScores(self._bins.prepare(x), start, keep_trees=False)
 		scores.update(self._ensemble, reweighted=False)
 
 		return scores
 
-	def _raw(self, X: ArrayLike) -> np.ndarray:
-		X = self._as_new_matrix(X)
+	def _raw(self, x: ArrayLike) -> np.ndarray:
+		x = self._as_new_matrix(x)
 
-		return self._ensemble.raw(self._bins.prepare(X))
+		return self._ensemble.raw(self._bins.prepare(x))
 
-	def _staged_raw(self, X: ArrayLike) -> Iterator[np.ndarray]:
-		X = self._as_new_matrix(X)
-		ensemble, prepared = self._ensemble, self._bins.prepare(X)
+	def _staged_raw(self, x: ArrayLike) -> Iterator[np.ndarray]:
+		x = self._as_new_matrix(x)
+		ensemble, prepared = self._ensemble, self._bins.prepare(x)
 		raw = np.tile(ensemble.base, (len(prepared), 1))
 		for start, stop in pairwise(ensemble.round_starts):
 			for index in range(start, stop):
 				raw = raw + ensemble.added(index, prepared)
 			yield raw
 
-	def _as_new_matrix(self, X: ArrayLike) -> np.ndarray:
-		return self._as_new_samples(X, allow_nan=True, allow_infinity=True).astype(np.float64)
+	def _as_new_matrix(self, x: ArrayLike) -> np.ndarray:
+		return self._as_new_samples(x, allow_nan=True, allow_infinity=True).astype(np.float64)

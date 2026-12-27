@@ -22,10 +22,10 @@ class Bounds(Protocol):
 class Boxes:
 	"""Bounds from the smallest and largest value of each feature."""
 
-	def __init__(self, metric: DifferenceMetric, X: np.ndarray, nodes: Nodes) -> None:
+	def __init__(self, metric: DifferenceMetric, x: np.ndarray, nodes: Nodes) -> None:
 		self.metric = metric
-		self.lower = np.array([X[rows].min(axis=0) for rows in nodes.members()])
-		self.upper = np.array([X[rows].max(axis=0) for rows in nodes.members()])
+		self.lower = np.array([x[rows].min(axis=0) for rows in nodes.members()])
+		self.upper = np.array([x[rows].max(axis=0) for rows in nodes.members()])
 
 	def gaps(self, points: np.ndarray, nodes: np.ndarray) -> np.ndarray:
 		"""Distance that every sample of each node keeps at least from the point beside it."""
@@ -37,11 +37,11 @@ class Boxes:
 class Balls:
 	"""Bounds from the distance to one sample of the node and that to the farthest from it."""
 
-	def __init__(self, metric: Metric, X: np.ndarray, nodes: Nodes) -> None:
+	def __init__(self, metric: Metric, x: np.ndarray, nodes: Nodes) -> None:
 		self.metric = metric
 		centers, radii = [], []
 		for rows in nodes.members():
-			samples = X[rows]
+			samples = x[rows]
 			center = np.square(samples - samples.mean(axis=0)).sum(axis=1).argmin()
 			centers.append(samples[center])
 			radii.append(metric.between(samples[center], samples).max())

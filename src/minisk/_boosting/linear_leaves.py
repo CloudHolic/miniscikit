@@ -16,11 +16,11 @@ class LinearLeaves:
 		self.constants = constants
 
 	def predict(
-		self, tree: Tree, X: np.ndarray, linear_inputs: np.ndarray | None = None
+		self, tree: Tree, x: np.ndarray, linear_inputs: np.ndarray | None = None
 	) -> np.ndarray:
 		"""Value of each sample, the tree's own where a feature of its leaf is missing."""
-		leaves = tree.apply(X)
-		inputs = X if linear_inputs is None else linear_inputs
+		leaves = tree.apply(x)
+		inputs = x if linear_inputs is None else linear_inputs
 		values = tree.value[leaves, 0, 0]
 
 		for leaf in np.unique(leaves).tolist():

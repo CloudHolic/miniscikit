@@ -29,7 +29,7 @@ def as_single_labels(values: ArrayLike, n_samples: int) -> tuple[np.ndarray, np.
 	if len(classes) > 1:
 		raise ValueError(f"y must have one label per sample, got {len(classes)} columns")
 	if len(codes) != n_samples:
-		raise ValueError(f"y has {len(codes)} samples, but X has {n_samples}")
+		raise ValueError(f"y has {len(codes)} samples, but x has {n_samples}")
 	if len(classes[0]) < 2:
 		raise ValueError(f"y must have at least 2 classes, got only {classes[0][0]!r}")
 

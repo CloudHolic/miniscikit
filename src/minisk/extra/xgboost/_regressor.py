@@ -21,7 +21,7 @@ class XGBRegressor(XGBBase, Regressor):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		*,
 		sample_weight: ArrayLike | None = None,
@@ -31,7 +31,7 @@ class XGBRegressor(XGBBase, Regressor):
 		base_margin_eval_set: Sequence[ArrayLike | None] | None = None,
 	) -> Self:
 		"""Fit the trees to the targets, round after round."""
-		samples = np.asarray(X)
+		samples = np.asarray(x)
 		eval_sets = paired_eval_sets(eval_set, sample_weight_eval_set, base_margin_eval_set)
 		self._fit(
 			samples,
@@ -47,7 +47,7 @@ class XGBRegressor(XGBBase, Regressor):
 
 	def predict(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		*,
 		output_margin: bool = False,
 		validate_features: bool = True,
@@ -55,7 +55,7 @@ class XGBRegressor(XGBBase, Regressor):
 		iteration_range: tuple[int, int] | None = None,
 	) -> np.ndarray:
 		"""Predicted targets, or raw scores if ``output_margin``, as float32."""
-		margins = self._margins(X, base_margin, iteration_range)
+		margins = self._margins(x, base_margin, iteration_range)
 		predictions = margins if output_margin else self._objective.transform(margins)
 
 		return squeezed(predictions).astype(np.float32)

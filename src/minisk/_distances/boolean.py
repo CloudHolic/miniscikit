@@ -17,15 +17,15 @@ class BooleanMetric(Metric):
 		self.weights = weights
 		self.total = weights.sum()
 
-	def prepare(self, X: np.ndarray) -> np.ndarray:
+	def prepare(self, x: np.ndarray) -> np.ndarray:
 		"""Whether each value is not 0, warning if some are neither 0 nor 1."""
-		if not ((X == 0) | (X == 1)).all():
+		if not ((x == 0) | (x == 1)).all():
 			warn_caller(
 				"The metric compares booleans, so every value other than 0 becomes true",
 				DataConversionWarning,
 			)
 
-		return X != 0
+		return x != 0
 
 	def between(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
 		"""Distances along the last axis of arrays that broadcast."""

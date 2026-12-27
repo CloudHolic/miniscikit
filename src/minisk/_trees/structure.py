@@ -75,17 +75,17 @@ class Tree:
 			else _as_reals(weighted_n_node_samples, "weighted_n_node_samples", n_nodes)
 		)
 
-	def apply(self, X: ArrayLike) -> np.ndarray:
+	def apply(self, x: ArrayLike) -> np.ndarray:
 		"""Leaf that each sample reaches."""
-		X = as_matrix(X, allow_nan=True)
+		x = as_matrix(x, allow_nan=True)
 		splits = self.children_left != -1
-		if splits.any() and X.shape[1] <= self.feature[splits].max():
+		if splits.any() and x.shape[1] <= self.feature[splits].max():
 			raise ValueError(
-				f"Expected at least {self.feature[splits].max() + 1} features, got {X.shape[1]}"
+				f"Expected at least {self.feature[splits].max() + 1} features, got {x.shape[1]}"
 			)
 
-		nodes = np.zeros(len(X), dtype=np.int64)
-		rows = np.arange(len(X))
+		nodes = np.zeros(len(x), dtype=np.int64)
+		rows = np.arange(len(x))
 
 		while True:
 			rows = rows[splits[nodes[rows]]]
@@ -93,12 +93,12 @@ class Tree:
 				return nodes
 
 			at = nodes[rows]
-			left = goes_left(self, X[rows, self.feature[at]], at)
+			left = goes_left(self, x[rows, self.feature[at]], at)
 			nodes[rows] = np.where(left, self.children_left[at], self.children_right[at])
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Value of the leaf that each sample reaches."""
-		return self.value[self.apply(X)]
+		return self.value[self.apply(x)]
 
 	def _check_structure(self, leaf: np.ndarray) -> int:
 		left, right = self.children_left, self.children_right

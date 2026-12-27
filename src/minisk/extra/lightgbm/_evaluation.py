@@ -183,7 +183,7 @@ def evaluation_sets(
 ) -> list[EvaluationSet]:
 	"""Evaluation sets in the order given, the training data among them with its own weights."""
 	if (samples is None) != (labels is None):
-		raise ValueError("You must specify eval_X and eval_y, not just one of them.")
+		raise ValueError("You must specify eval_x and eval_y, not just one of them.")
 
 	pairs = _pairs(samples, labels)
 	names = [names] if isinstance(names, str) else list(names or [])
@@ -191,10 +191,10 @@ def evaluation_sets(
 	set_weights = per_set("eval_sample_weight", weights, len(pairs))
 	set_scores = per_set("eval_init_score", init_scores, len(pairs))
 
-	X, y, training_weights, training_scores = training
+	x, y, training_weights, training_scores = training
 	found = []
 	for index, (set_samples, set_labels) in enumerate(pairs):
-		is_training = set_samples is X and set_labels is y
+		is_training = set_samples is x and set_labels is y
 		data = as_samples(set_samples, owner, fitting=False)
 		sample_weights = (
 			training_weights if is_training else as_weights(set_weights[index], len(data))
@@ -307,7 +307,7 @@ def _pairs(samples: EvalArrays, labels: EvalArrays) -> list[tuple[ArrayLike, Arr
 		isinstance(samples, tuple) and isinstance(labels, tuple) and len(samples) == len(labels)
 	):
 		raise ValueError(
-			"If eval_X is a tuple, y_val must be a tuple of same length, and vice versa."
+			"If eval_x is a tuple, y_val must be a tuple of same length, and vice versa."
 		)
 
 	return list(zip(samples, labels, strict=True))

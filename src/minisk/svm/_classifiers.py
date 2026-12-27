@@ -56,13 +56,13 @@ class KernelClassifier(KernelMachine, Classifier, ABC):
 		self.break_ties = break_ties
 		self.random_state = random_state
 
-	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Find the support vectors that separate each pair of classes."""
 		check_choice("decision_function_shape", self.decision_function_shape, ("ovr", "ovo"))
 		as_flag("break_ties", self.break_ties)
 		as_generator(self.random_state)
 
-		training = self._as_training(X)
+		training = self._as_training(x)
 		classes, codes = as_single_labels(y, len(training.samples))
 		weights = as_nonnegative_weights(sample_weight, len(codes), allow_scalar=True)
 		by_class = class_sample_weights(self.class_weight, [classes], codes[:, np.newaxis])
@@ -77,9 +77,9 @@ class KernelClassifier(KernelMachine, Classifier, ABC):
 
 		return self
 
-	def decision_function(self, X: ArrayLike) -> np.ndarray:
+	def decision_function(self, x: ArrayLike) -> np.ndarray:
 		"""Score of each class or pair of classes, or of the second class if there are two."""
-		decisions = self._decisions(X)
+		decisions = self._decisions(x)
 		if len(self.classes_) == 2:
 			return decisions[:, 0]
 		if self.decision_function_shape == "ovo":
@@ -87,12 +87,12 @@ class KernelClassifier(KernelMachine, Classifier, ABC):
 
 		return class_scores(decisions, len(self.classes_))
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Class with the most votes for each sample, the first of them if tied."""
 		if self.break_ties and self.decision_function_shape == "ovo":
 			raise ValueError('break_ties=True needs decision_function_shape="ovr"')
 
-		decisions = self._decisions(X)
+		decisions = self._decisions(x)
 		n_classes = len(self.classes_)
 		if n_classes == 2:
 			return self.classes_[(decisions[:, 0] >= 0).astype(np.intp)]
@@ -152,7 +152,7 @@ class SVC(KernelClassifier):
 	def __init__(
 		self,
 		*,
-		C: float = 1.0,
+		c: float = 1.0,
 		kernel: Kernel = "rbf",
 		degree: int = 3,
 		gamma: Gamma = "scale",
@@ -180,12 +180,12 @@ class SVC(KernelClassifier):
 			break_ties=break_ties,
 			random_state=random_state,
 		)
-		self.C = C
+		self.c = c
 
 	def _separate(
 		self, table: KernelTable, positive: np.ndarray, weights: np.ndarray, options: Options
 	) -> tuple[Solution, float]:
-		penalty = as_real("C", self.C, low=0, open_low=True, allow_infinity=True)
+		penalty = as_real("c", self.c, low=0, open_low=True, allow_infinity=True)
 
 		return optimize(classification(positive, penalty * weights), table, options), 1.0
 

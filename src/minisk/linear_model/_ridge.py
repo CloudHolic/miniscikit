@@ -35,7 +35,7 @@ class Ridge(LinearRegressor):
 		alpha: ArrayLike = 1.0,
 		*,
 		fit_intercept: bool = True,
-		copy_X: bool = True,
+		copy_x: bool = True,
 		max_iter: int | None = None,
 		tol: float = 1e-4,
 		solver: _Solver | Literal["auto"] = "auto",
@@ -44,45 +44,45 @@ class Ridge(LinearRegressor):
 	) -> None:
 		self.alpha = alpha
 		self.fit_intercept = fit_intercept
-		self.copy_X = copy_X
+		self.copy_x = copy_x
 		self.max_iter = max_iter
 		self.tol = tol
 		self.solver = solver
 		self.positive = positive
 		self.random_state = random_state
 
-	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Find the coefficients of each target with the chosen solver."""
 		solver = self._choose_solver()
 		tol = as_real("tol", self.tol, low=0)
 		max_iter = None if self.max_iter is None else as_integer("max_iter", self.max_iter, low=1)
 		rng = as_generator(self.random_state)
 
-		data = self._as_centered(X, y, sample_weight)
-		X, targets = data.X, data.y
-		alphas = _penalties(self.alpha, targets.shape[1]).astype(X.dtype)
+		data = self._as_centered(x, y, sample_weight)
+		x, targets = data.x, data.y
+		alphas = _penalties(self.alpha, targets.shape[1]).astype(x.dtype)
 
 		n_iter = None
 		match solver:
 			case "cholesky":
-				coefficients = solve_cholesky(X, targets, alphas)
+				coefficients = solve_cholesky(x, targets, alphas)
 				if coefficients is None:
 					solver = "svd"
-					coefficients = solve_svd(X, targets, alphas)
+					coefficients = solve_svd(x, targets, alphas)
 			case "svd":
-				coefficients = solve_svd(X, targets, alphas)
+				coefficients = solve_svd(x, targets, alphas)
 			case "sparse_cg":
 				coefficients = solve_conjugate_gradient(
-					X, targets, alphas, tol=tol, max_iter=max_iter
+					x, targets, alphas, tol=tol, max_iter=max_iter
 				)
 			case "lsqr":
-				coefficients, n_iter = solve_lsqr(X, targets, alphas, tol=tol, max_iter=max_iter)
+				coefficients, n_iter = solve_lsqr(x, targets, alphas, tol=tol, max_iter=max_iter)
 			case "lbfgs":
-				minima = solve_nonnegative(X, targets, alphas, tol=tol, max_iter=max_iter)
+				minima = solve_nonnegative(x, targets, alphas, tol=tol, max_iter=max_iter)
 				coefficients = _stacked(minima, solver)
 			case "sag" | "saga":
 				minima = solve_averaged_gradient(
-					X,
+					x,
 					targets,
 					alphas,
 					unbiased=solver == "saga",
@@ -93,7 +93,7 @@ class Ridge(LinearRegressor):
 				coefficients = _stacked(minima, solver)
 				n_iter = np.array([minimum.n_iter for minimum in minima])
 
-		self._set_coefficients(data, coefficients.astype(X.dtype), single_output=np.ndim(y) == 1)
+		self._set_coefficients(data, coefficients.astype(x.dtype), single_output=np.ndim(y) == 1)
 		self.n_iter_ = n_iter
 		self.solver_ = solver
 

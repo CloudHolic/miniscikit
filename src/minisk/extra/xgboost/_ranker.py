@@ -19,7 +19,7 @@ class XGBRanker(XGBBase):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		*,
 		group: ArrayLike | None = None,
@@ -33,7 +33,7 @@ class XGBRanker(XGBBase):
 		base_margin_eval_set: Sequence[ArrayLike | None] | None = None,
 	) -> Self:
 		"""Fit the trees to the order of the samples in each group, with a weight per group."""
-		samples = np.asarray(X)
+		samples = np.asarray(x)
 		query = as_query_groups(group, qid, sample_weight, len(samples))
 		queries = _eval_queries(eval_set, eval_group, eval_qid, sample_weight_eval_set)
 		eval_weights = [found.row_weights for found in queries]
@@ -52,7 +52,7 @@ class XGBRanker(XGBBase):
 
 	def predict(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		*,
 		output_margin: bool = False,
 		validate_features: bool = True,
@@ -60,18 +60,18 @@ class XGBRanker(XGBBase):
 		iteration_range: tuple[int, int] | None = None,
 	) -> np.ndarray:
 		"""Score of each sample, by which those of a group are ranked, as float32."""
-		return squeezed(self._margins(X, base_margin, iteration_range)).astype(np.float32)
+		return squeezed(self._margins(x, base_margin, iteration_range)).astype(np.float32)
 
 	def score(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		*,
 		group: ArrayLike | None = None,
 		qid: ArrayLike | None = None,
 	) -> float:
 		"""Value of the last metric of the training for the ranks of these samples."""
-		margins = self._margins(X, None, None)
+		margins = self._margins(x, None, None)
 		labels = _as_label_column(y, len(margins))
 		query = as_query_groups(group, qid, None, len(margins))
 		metrics = self._evaluation.metrics
@@ -112,6 +112,6 @@ def _eval_queries(
 		columns.append(values)
 
 	return [
-		as_query_groups(group, qid, weight, len(np.asarray(X)))
-		for (X, _), group, qid, weight in zip(sets, *columns, strict=True)
+		as_query_groups(group, qid, weight, len(np.asarray(x)))
+		for (x, _), group, qid, weight in zip(sets, *columns, strict=True)
 	]

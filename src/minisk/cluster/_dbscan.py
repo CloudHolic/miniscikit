@@ -42,33 +42,33 @@ class DBSCAN(Estimator):
 		self.p = p
 
 	def fit(
-		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> Self:
 		"""Find the core samples, which have enough neighbors, and the clusters they form."""
-		given = np.asarray(X)
-		X = as_matrix(X)
+		given = np.asarray(x)
+		x = as_matrix(x)
 		weights = None
 		if sample_weight is not None:
-			weights = as_weights(sample_weight, len(X), allow_scalar=True)
+			weights = as_weights(sample_weight, len(x), allow_scalar=True)
 		min_samples = as_integer("min_samples", self.min_samples, low=1)
 
-		pairs = self._neighbor_pairs(X.astype(np.float64, copy=False))
-		core = core_samples(pairs, weights, len(X), min_samples)
+		pairs = self._neighbor_pairs(x.astype(np.float64, copy=False))
+		core = core_samples(pairs, weights, len(x), min_samples)
 
 		self.core_sample_indices_ = np.flatnonzero(core)
-		self.components_ = (given if given.dtype.kind in "biu" else X)[core]
+		self.components_ = (given if given.dtype.kind in "biu" else x)[core]
 		self.labels_ = density_labels(pairs, core)
-		self.n_features_in_ = X.shape[1]
+		self.n_features_in_ = x.shape[1]
 
 		return self
 
 	def fit_predict(
-		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> np.ndarray:
 		"""Fit to the samples and return the cluster of each, -1 for noise."""
-		return self.fit(X, y, sample_weight).labels_
+		return self.fit(x, y, sample_weight).labels_
 
-	def _neighbor_pairs(self, X: np.ndarray) -> NeighborPairs:
+	def _neighbor_pairs(self, x: np.ndarray) -> NeighborPairs:
 		eps = as_real("eps", self.eps, low=0, open_low=True)
 		leaf_size = as_integer("leaf_size", self.leaf_size, low=1)
 		parameters = self._metric_parameters()
@@ -79,9 +79,9 @@ class DBSCAN(Estimator):
 					'metric="precomputed" needs algorithm="auto" or "brute" and no metric_params'
 				)
 
-			return _close_pairs(X, eps)
+			return _close_pairs(x, eps)
 
-		return neighbors_within(X, eps, self.metric, parameters, self.algorithm, leaf_size)
+		return neighbors_within(x, eps, self.metric, parameters, self.algorithm, leaf_size)
 
 	def _metric_parameters(self) -> dict[str, Any]:
 		if self.metric_params is not None and not isinstance(self.metric_params, Mapping):
@@ -98,7 +98,7 @@ class DBSCAN(Estimator):
 
 
 def dbscan(
-	X: ArrayLike,
+	x: ArrayLike,
 	eps: float = 0.5,
 	*,
 	min_samples: int = 5,
@@ -118,7 +118,7 @@ def dbscan(
 		algorithm=algorithm,
 		leaf_size=leaf_size,
 		p=p,
-	).fit(X, sample_weight=sample_weight)
+	).fit(x, sample_weight=sample_weight)
 
 	return model.core_sample_indices_, model.labels_
 

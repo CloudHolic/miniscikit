@@ -27,7 +27,7 @@ class LGBMRegressor(LGBMBase, Regressor):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		sample_weight: ArrayLike | None = None,
 		init_score: ArrayLike | None = None,
@@ -38,19 +38,19 @@ class LGBMRegressor(LGBMBase, Regressor):
 		eval_metric: EvalMetric = None,
 		feature_name: FeatureName = "auto",
 		categorical_feature: CategoricalFeature = "auto",
-		eval_X: EvalArrays = None,
+		eval_x: EvalArrays = None,
 		eval_y: EvalArrays = None,
 	) -> Self:
 		"""Fit the trees to the targets, round after round."""
 		if self.class_weight is not None:
 			raise ValueError(f"class_weight must be None for regression, got {self.class_weight!r}")
 
-		n_samples = len(as_samples(X, type(self).__name__, fitting=True))
+		n_samples = len(as_samples(x, type(self).__name__, fitting=True))
 		weights = as_weights(sample_weight, n_samples)
 		eval_sets = evaluation_sets(
-			eval_X,
+			eval_x,
 			eval_y,
-			(X, y, weights, init_score),
+			(x, y, weights, init_score),
 			type(self).__name__,
 			as_targets,
 			names=eval_names,
@@ -58,7 +58,7 @@ class LGBMRegressor(LGBMBase, Regressor):
 			init_scores=eval_init_score,
 		)
 		self._fit(
-			X,
+			x,
 			as_targets(y, n_samples),
 			weights,
 			classifier=False,

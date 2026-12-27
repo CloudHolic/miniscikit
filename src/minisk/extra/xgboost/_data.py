@@ -25,15 +25,15 @@ class TrainingData:
 	margins: np.ndarray
 
 
-def as_samples(X: ArrayLike, missing: float, *, fitting: bool) -> np.ndarray:
+def as_samples(x: ArrayLike, missing: float, *, fitting: bool) -> np.ndarray:
 	"""Samples as float32, with NaN in place of the missing values."""
-	samples = np.asarray(X)
+	samples = np.asarray(x)
 	if samples.dtype.kind not in "biuf":
-		raise ValueError(f"X must hold numbers, got {samples.dtype}")
+		raise ValueError(f"x must hold numbers, got {samples.dtype}")
 	if samples.ndim != 2:
 		raise ValueError(f"Expected a 2D array, got {samples.ndim}D")
 	if samples.shape[1] == 0:
-		raise ValueError("X must have at least 1 column")
+		raise ValueError("x must have at least 1 column")
 
 	samples = samples.astype(np.float32)
 	if not np.isnan(missing):
@@ -65,9 +65,9 @@ def categorical_features(feature_types: Sequence[str] | None, n_features: int) -
 	return np.array([FEATURE_TYPES[t] for t in types])
 
 
-def check_categories(X: np.ndarray, categorical: np.ndarray) -> None:
+def check_categories(x: np.ndarray, categorical: np.ndarray) -> None:
 	"""Raise an error if a categorical feature holds a value that is not a category."""
-	values = X[:, categorical]
+	values = x[:, categorical]
 	present = values[~np.isnan(values)]
 	if ((present < 0) | (present >= MAX_CATEGORY)).any():
 		raise ValueError(
@@ -230,20 +230,20 @@ def as_margins(base_margin: ArrayLike | None, n_samples: int, n_outputs: int) ->
 class Categories:
 	"""Number of categories of each categorical feature, one more than the largest seen."""
 
-	def __init__(self, X: np.ndarray, categorical: np.ndarray) -> None:
+	def __init__(self, x: np.ndarray, categorical: np.ndarray) -> None:
 		self.features = np.flatnonzero(categorical)
-		self.counts = np.zeros(X.shape[1], dtype=np.intp)
+		self.counts = np.zeros(x.shape[1], dtype=np.intp)
 		for feature in self.features:
-			column = X[:, feature]
+			column = x[:, feature]
 			present = column[~np.isnan(column)]
 			self.counts[feature] = int(present.max()) + 1 if len(present) else 0
 
-	def encode(self, X: np.ndarray) -> np.ndarray:
-		"""Copy of ``X`` with each category truncated, and its count if it is past the largest."""
-		encoded = X.copy()
+	def encode(self, x: np.ndarray) -> np.ndarray:
+		"""Copy of ``x`` with each category truncated, and its count if it is past the largest."""
+		encoded = x.copy()
 
 		for feature in self.features:
-			column = np.trunc(X[:, feature])
+			column = np.trunc(x[:, feature])
 			count = self.counts[feature]
 			known = (column >= 0) & (column < count)
 			encoded[:, feature] = np.where(np.isnan(column), np.nan, np.where(known, column, count))

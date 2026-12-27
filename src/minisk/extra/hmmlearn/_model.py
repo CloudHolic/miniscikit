@@ -98,7 +98,7 @@ class GaussianHMM(Estimator):
 	def covars_(self, values: ArrayLike) -> None:
 		self._covars = self._as_covariances(values, np.atleast_1d(values).shape[-1])
 
-	def fit(self, X: ArrayLike, lengths: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, lengths: ArrayLike | None = None) -> Self:
 		"""Find the parameters that make the sequences and the priors most likely."""
 		monitor = ConvergenceMonitor(
 			as_real("tol", self.tol), as_integer("n_iter", self.n_iter, low=0)
@@ -110,21 +110,21 @@ class GaussianHMM(Estimator):
 			if not isinstance(letters, str) or not set(letters) <= set(_ATTRIBUTES):
 				raise ValueError(f"{name} must hold only the letters of 'stmc', got {letters!r}")
 
-		X = as_matrix(X).astype(np.float64)
-		sequences = sequences_of(lengths, len(X))
-		priors = self._priors(X.shape[1])
-		start = self._start(X)
-		sizes = self._parameter_counts(X.shape[1])
+		x = as_matrix(x).astype(np.float64)
+		sequences = sequences_of(lengths, len(x))
+		priors = self._priors(x.shape[1])
+		start = self._start(x)
+		sizes = self._parameter_counts(x.shape[1])
 		n_updated = sum(sizes[letter] for letter in set(self.params))
-		if n_updated > X.size:
+		if n_updated > x.size:
 			warn_caller(
-				f"{n_updated} parameters are fitted to only {X.size} values, "
+				f"{n_updated} parameters are fitted to only {x.size} values, "
 				"which has no unique solution",
 				UserWarning,
 			)
 
 		reached = train(
-			X,
+			x,
 			sequences,
 			start,
 			priors,
@@ -142,7 +142,7 @@ class GaussianHMM(Estimator):
 
 	def decode(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		lengths: ArrayLike | None = None,
 		algorithm: Literal["viterbi", "map"] | None = None,
 	) -> tuple[float, np.ndarray]:
@@ -151,7 +151,7 @@ class GaussianHMM(Estimator):
 		check_choice("algorithm", algorithm, _DECODERS)
 		forward_backward = self._forward_backward()
 
-		parameters, log_densities = self._observe(X, lengths)
+		parameters, log_densities = self._observe(x, lengths)
 		chain = parameters.start, parameters.transitions
 		if algorithm == "viterbi":
 			paths = [most_likely_path(*chain, part) for part in log_densities]
@@ -164,38 +164,38 @@ class GaussianHMM(Estimator):
 
 		return sum(scores), np.concatenate(paths)
 
-	def predict(self, X: ArrayLike, lengths: ArrayLike | None = None) -> np.ndarray:
+	def predict(self, x: ArrayLike, lengths: ArrayLike | None = None) -> np.ndarray:
 		"""State of each sample, decoded by ``algorithm``."""
-		return self.decode(X, lengths)[1]
+		return self.decode(x, lengths)[1]
 
-	def predict_proba(self, X: ArrayLike, lengths: ArrayLike | None = None) -> np.ndarray:
+	def predict_proba(self, x: ArrayLike, lengths: ArrayLike | None = None) -> np.ndarray:
 		"""Probability of each state for each sample, given its whole sequence."""
-		return self.score_samples(X, lengths)[1]
+		return self.score_samples(x, lengths)[1]
 
 	def score_samples(
-		self, X: ArrayLike, lengths: ArrayLike | None = None
+		self, x: ArrayLike, lengths: ArrayLike | None = None
 	) -> tuple[float, np.ndarray]:
 		"""Log-likelihood of the sequences, and the probability of each state for each sample."""
-		posteriors = self._posteriors(X, lengths)
+		posteriors = self._posteriors(x, lengths)
 
 		return (
 			sum(posterior.log_likelihood for posterior in posteriors),
 			np.concatenate([posterior.states for posterior in posteriors]),
 		)
 
-	def score(self, X: ArrayLike, lengths: ArrayLike | None = None) -> float:
+	def score(self, x: ArrayLike, lengths: ArrayLike | None = None) -> float:
 		"""Log-likelihood of the sequences."""
-		return self.score_samples(X, lengths)[0]
+		return self.score_samples(x, lengths)[0]
 
-	def aic(self, X: ArrayLike, lengths: ArrayLike | None = None) -> float:
+	def aic(self, x: ArrayLike, lengths: ArrayLike | None = None) -> float:
 		"""Akaike information criterion on the sequences, where lower is better."""
-		log_likelihood = self.score(X, lengths)
+		log_likelihood = self.score(x, lengths)
 
 		return 2 * sum(self._parameter_counts(self.n_features).values()) - 2 * log_likelihood
 
-	def bic(self, X: ArrayLike, lengths: ArrayLike | None = None) -> float:
+	def bic(self, x: ArrayLike, lengths: ArrayLike | None = None) -> float:
 		"""Bayesian information criterion on the sequences, where lower is better."""
-		log_likelihood, states = self.score_samples(X, lengths)
+		log_likelihood, states = self.score_samples(x, lengths)
 		n_parameters = sum(self._parameter_counts(self.n_features).values())
 
 		return n_parameters * math.log(len(states)) - 2 * log_likelihood
@@ -317,8 +317,8 @@ class GaussianHMM(Estimator):
 			),
 		)
 
-	def _start(self, X: np.ndarray) -> Parameters:
-		n_components, n_features = self._n_states(), X.shape[1]
+	def _start(self, x: np.ndarray) -> Parameters:
+		n_components, n_features = self._n_states(), x.shape[1]
 		min_covar = as_real("min_covar", self.min_covar, low=0)
 		rng = as_generator(self.random_state)
 		form = self._form()
@@ -346,33 +346,33 @@ class GaussianHMM(Estimator):
 			shape = n_components, n_features
 			means = as_shaped("means_", self.means_, shape, np.dtype(np.float64))
 		else:
-			check_enough_samples(len(X), n_components=n_components)
+			check_enough_samples(len(x), n_components=n_components)
 			seed = int(rng.integers(2**32))
-			means = KMeans(n_components, n_init=10, random_state=seed).fit(X).cluster_centers_
+			means = KMeans(n_components, n_init=10, random_state=seed).fit(x).cluster_centers_
 		if "c" in kept:
 			covariances = self._as_covariances(self._covars, n_features)
 		else:
-			if len(X) < 2:
+			if len(x) < 2:
 				raise ValueError("The first covariances need at least 2 samples, got 1")
-			whole = np.atleast_2d(np.cov(X.T))
+			whole = np.atleast_2d(np.cov(x.T))
 			covariances = form.with_diagonal(form.repeated(whole, n_components), min_covar)
 
 		return Parameters(form, start, transitions, means, covariances)
 
 	def _observe(
-		self, X: ArrayLike, lengths: ArrayLike | None
+		self, x: ArrayLike, lengths: ArrayLike | None
 	) -> tuple[Parameters, list[np.ndarray]]:
 		parameters = self._parameters()
-		X = as_matrix(X).astype(np.float64)
-		if X.shape[1] != self.n_features:
-			raise ValueError(f"Expected {self.n_features} features, got {X.shape[1]}")
-		log_densities = parameters.log_densities(X)
+		x = as_matrix(x).astype(np.float64)
+		if x.shape[1] != self.n_features:
+			raise ValueError(f"Expected {self.n_features} features, got {x.shape[1]}")
+		log_densities = parameters.log_densities(x)
 
-		return parameters, [log_densities[rows] for rows in sequences_of(lengths, len(X))]
+		return parameters, [log_densities[rows] for rows in sequences_of(lengths, len(x))]
 
-	def _posteriors(self, X: ArrayLike, lengths: ArrayLike | None) -> list[Posterior]:
+	def _posteriors(self, x: ArrayLike, lengths: ArrayLike | None) -> list[Posterior]:
 		forward_backward = self._forward_backward()
-		parameters, log_densities = self._observe(X, lengths)
+		parameters, log_densities = self._observe(x, lengths)
 
 		return [
 			forward_backward(parameters.start, parameters.transitions, part)

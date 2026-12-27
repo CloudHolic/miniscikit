@@ -18,12 +18,12 @@ class Mixture:
 	covariances: np.ndarray
 	factors: np.ndarray
 
-	def log_joint(self, X: np.ndarray) -> np.ndarray:
+	def log_joint(self, x: np.ndarray) -> np.ndarray:
 		"""Log density of each sample together with each component."""
 		with np.errstate(divide="ignore"):
 			log_weights = np.log(self.weights)
 
-		return self.form.log_densities(X, self.means, self.factors) + log_weights
+		return self.form.log_densities(x, self.means, self.factors) + log_weights
 
 
 @dataclass(frozen=True)
@@ -51,29 +51,29 @@ def mixture_of(
 
 
 def estimate(
-	form: CovarianceForm, X: np.ndarray, responsibilities: np.ndarray, reg_covar: float
+	form: CovarianceForm, x: np.ndarray, responsibilities: np.ndarray, reg_covar: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 	"""Most likely weights, means and covariances, given the probabilities of the components."""
 	# The small addition keeps the mean of a component without samples finite.
 	counts = responsibilities.sum(axis=0) + 10 * np.finfo(np.float64).eps
-	means = responsibilities.T @ X / counts[:, np.newaxis]
-	covariances = form.scatters(X, responsibilities, means) / form.totals(counts)
+	means = responsibilities.T @ x / counts[:, np.newaxis]
+	covariances = form.scatters(x, responsibilities, means) / form.totals(counts)
 
 	return counts / counts.sum(), means, form.with_diagonal(covariances, reg_covar)
 
 
 def maximize_likelihood(
-	X: np.ndarray, start: Mixture, *, bound: float, reg_covar: float, tol: float, max_iter: int
+	x: np.ndarray, start: Mixture, *, bound: float, reg_covar: float, tol: float, max_iter: int
 ) -> Run:
 	"""Run from a start, whose mean log-likelihood was ``bound`` before its last update."""
 	mixture = start
 	bounds: list[float] = []
 
 	for _ in range(max_iter):
-		log_joint = mixture.log_joint(X)
+		log_joint = mixture.log_joint(x)
 		log_densities = logsumexp(log_joint, axis=1, keepdims=True)
 		responsibilities = np.exp(log_joint - log_densities)
-		mixture = mixture_of(mixture.form, *estimate(mixture.form, X, responsibilities, reg_covar))
+		mixture = mixture_of(mixture.form, *estimate(mixture.form, x, responsibilities, reg_covar))
 
 		previous, bound = bound, float(log_densities.mean())
 		bounds.append(bound)

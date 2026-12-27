@@ -91,7 +91,7 @@ class KernelMachine(Estimator):
 			cache_size=as_real("cache_size", self.cache_size, low=0, open_low=True),
 		)
 
-	def _as_training(self, X: ArrayLike) -> Training:
+	def _as_training(self, x: ArrayLike) -> Training:
 		degree = as_integer("degree", self.degree, low=0)
 		coef0 = as_real("coef0", self.coef0)
 		if isinstance(self.gamma, str):
@@ -100,13 +100,13 @@ class KernelMachine(Estimator):
 			as_real("gamma", self.gamma, low=0)
 
 		if callable(self.kernel):
-			samples = np.array(X)
+			samples = np.array(x)
 			matrix = _function_kernels(self.kernel, samples, samples)
 			return Training(samples, None, MatrixTable(_checked(matrix)))
 
 		names = get_args(FormulaName.__value__)
 		check_choice("kernel", self.kernel, (*names, "precomputed"))
-		samples = as_matrix(X).astype(np.float64, copy=False)
+		samples = as_matrix(x).astype(np.float64, copy=False)
 		if self.kernel == "precomputed":
 			return Training(samples, None, MatrixTable(_checked(samples)))
 
@@ -117,12 +117,12 @@ class KernelMachine(Estimator):
 
 		return Training(samples, formula, table)
 
-	def _gamma_for(self, X: np.ndarray) -> float:
+	def _gamma_for(self, x: np.ndarray) -> float:
 		if self.gamma == "auto":
-			return 1 / X.shape[1]
+			return 1 / x.shape[1]
 		if self.gamma == "scale":
-			variance = X.var()
-			return float(1 / (X.shape[1] * variance)) if variance > 0 else 1.0
+			variance = x.var()
+			return float(1 / (x.shape[1] * variance)) if variance > 0 else 1.0
 
 		return float(self.gamma)
 
@@ -169,13 +169,13 @@ class KernelMachine(Estimator):
 
 		return self.dual_coef_
 
-	def _decisions(self, X: ArrayLike) -> np.ndarray:
+	def _decisions(self, x: ArrayLike) -> np.ndarray:
 		weights = self._decision_coefficients().T
 		if callable(self.kernel):
-			kernels = _function_kernels(self.kernel, np.asarray(X), self._function_samples)
+			kernels = _function_kernels(self.kernel, np.asarray(x), self._function_samples)
 			return kernels[:, self.support_] @ weights + self.intercept_
 
-		samples = self._as_new_samples(X).astype(np.float64, copy=False)
+		samples = self._as_new_samples(x).astype(np.float64, copy=False)
 		if self._formula is None:
 			return samples[:, self.support_] @ weights + self.intercept_
 

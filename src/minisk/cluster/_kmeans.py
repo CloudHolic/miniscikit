@@ -50,12 +50,12 @@ class KMeans(Estimator):
 		self.algorithm = algorithm
 
 	def fit(
-		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> Self:
 		"""Find the cluster centers, keeping the best of ``n_init`` runs."""
-		X = as_matrix(X, copy=self.copy_x)
-		weights = as_nonnegative_weights(sample_weight, len(X))
-		given = self._check_parameters(X)
+		x = as_matrix(x, copy=self.copy_x)
+		weights = as_nonnegative_weights(sample_weight, len(x))
+		given = self._check_parameters(x)
 
 		n_runs = self.n_init
 		if n_runs == "auto":
@@ -69,12 +69,12 @@ class KMeans(Estimator):
 			n_runs = 1
 
 		# Distances are more accurate around the mean, and the caller's array is put back after.
-		mean = X.mean(axis=0)
-		X -= mean
+		mean = x.mean(axis=0)
+		x -= mean
 		try:
-			runs = self._run(X, weights, given if given is None else given - mean, n_runs)
+			runs = self._run(x, weights, given if given is None else given - mean, n_runs)
 		finally:
-			X += mean
+			x += mean
 
 		best = min(runs, key=lambda run: run.inertia)
 		n_found = len(np.unique(best.labels))
@@ -82,7 +82,7 @@ class KMeans(Estimator):
 		if n_found < self.n_clusters:
 			warnings.warn(
 				f"Only {n_found} distinct clusters were found for n_clusters={self.n_clusters}, "
-				"possibly because X has duplicate samples",
+				"possibly because x has duplicate samples",
 				ConvergenceWarning,
 				stacklevel=2,
 			)
@@ -91,38 +91,38 @@ class KMeans(Estimator):
 		self.labels_ = best.labels
 		self.inertia_ = best.inertia
 		self.n_iter_ = best.n_iter
-		self.n_features_in_ = X.shape[1]
+		self.n_features_in_ = x.shape[1]
 
 		return self
 
 	def fit_predict(
-		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> np.ndarray:
 		"""Fit to the samples and return the cluster of each."""
-		return self.fit(X, y, sample_weight).labels_
+		return self.fit(x, y, sample_weight).labels_
 
 	def fit_transform(
-		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> np.ndarray:
 		"""Fit to the samples and return their distances to each center."""
-		return self.fit(X, y, sample_weight).transform(X)
+		return self.fit(x, y, sample_weight).transform(x)
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Index of the nearest center for each sample."""
-		return assign(self._as_new_samples(X), self.cluster_centers_)[0]
+		return assign(self._as_new_samples(x), self.cluster_centers_)[0]
 
-	def transform(self, X: ArrayLike) -> np.ndarray:
+	def transform(self, x: ArrayLike) -> np.ndarray:
 		"""The distance from each sample to each center."""
-		return euclidean_distances(self._as_new_samples(X), self.cluster_centers_)
+		return euclidean_distances(self._as_new_samples(x), self.cluster_centers_)
 
 	def score(
-		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> float:
 		"""Negative weighted sum of squared distances to the nearest centers."""
-		X = self._as_new_samples(X)
-		distances = assign(X, self.cluster_centers_)[1]
+		x = self._as_new_samples(x)
+		distances = assign(x, self.cluster_centers_)[1]
 
-		return -float(as_nonnegative_weights(sample_weight, len(X)) @ distances)
+		return -float(as_nonnegative_weights(sample_weight, len(x)) @ distances)
 
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
 		"""Output feature names, which are ``kmeans0``, ``kmeans1``, ..."""
@@ -131,14 +131,14 @@ class KMeans(Estimator):
 
 		return np.array([f"kmeans{i}" for i in range(len(self.cluster_centers_))], dtype=object)
 
-	def _check_parameters(self, X: np.ndarray) -> np.ndarray | None:
+	def _check_parameters(self, x: np.ndarray) -> np.ndarray | None:
 		check_counts(n_clusters=self.n_clusters, max_iter=self.max_iter)
 
 		if self.n_init != "auto":
 			check_counts(n_init=self.n_init)
 
 		check_at_least(0, tol=self.tol)
-		check_enough_samples(len(X), n_clusters=self.n_clusters)
+		check_enough_samples(len(x), n_clusters=self.n_clusters)
 
 		if self.algorithm not in ("lloyd", "elkan"):
 			raise ValueError(f"algorithm must be 'lloyd' or 'elkan', got {self.algorithm!r}")
@@ -154,13 +154,13 @@ class KMeans(Estimator):
 
 			return None
 
-		return _as_centers(self.init, self.n_clusters, X)
+		return _as_centers(self.init, self.n_clusters, x)
 
 	def _run(
-		self, X: np.ndarray, weights: np.ndarray, given: np.ndarray | None, n_runs: int
+		self, x: np.ndarray, weights: np.ndarray, given: np.ndarray | None, n_runs: int
 	) -> list[Clustering]:
-		threshold = self.tol * X.var(axis=0).mean()
-		norms = squared_norms(X)
+		threshold = self.tol * x.var(axis=0).mean()
+		norms = squared_norms(x)
 		rng = as_generator(self.random_state)
 		state = np.random.RandomState(rng.integers(2**32)) if callable(self.init) else None
 		runs = []
@@ -169,22 +169,22 @@ class KMeans(Estimator):
 			if given is not None:
 				centers = given
 			elif callable(self.init):
-				drawn = self.init(X, self.n_clusters, random_state=state)
-				centers = _as_centers(np.asarray(drawn), self.n_clusters, X)
+				drawn = self.init(x, self.n_clusters, random_state=state)
+				centers = _as_centers(np.asarray(drawn), self.n_clusters, x)
 			elif _is_random(self.init):
 				p = weights / weights.sum()
-				centers = X[rng.choice(len(X), self.n_clusters, replace=False, p=p)]
+				centers = x[rng.choice(len(x), self.n_clusters, replace=False, p=p)]
 			else:
-				centers = X[choose_indices(X, weights, self.n_clusters, rng, norms, None)]
+				centers = x[choose_indices(x, weights, self.n_clusters, rng, norms, None)]
 
-			nearest = ElkanSearch(X) if self.algorithm == "elkan" else partial(assign, X)
-			runs.append(lloyd(X, weights, centers, self.max_iter, threshold, nearest))
+			nearest = ElkanSearch(x) if self.algorithm == "elkan" else partial(assign, x)
+			runs.append(lloyd(x, weights, centers, self.max_iter, threshold, nearest))
 
 		return runs
 
 
 def k_means(
-	X: ArrayLike,
+	x: ArrayLike,
 	n_clusters: int,
 	*,
 	sample_weight: ArrayLike | None = None,
@@ -207,7 +207,7 @@ def k_means(
 		random_state=random_state,
 		copy_x=copy_x,
 		algorithm=algorithm,
-	).fit(X, sample_weight=sample_weight)
+	).fit(x, sample_weight=sample_weight)
 
 	if return_n_iter:
 		return model.cluster_centers_, model.labels_, model.inertia_, model.n_iter_
@@ -219,12 +219,12 @@ def _is_random(init: object) -> bool:
 	return isinstance(init, str) and init == "random"
 
 
-def _as_centers(values: ArrayLike, n_clusters: int, X: np.ndarray) -> np.ndarray:
-	centers = as_matrix(values).astype(X.dtype, copy=False)
-	if centers.shape != (n_clusters, X.shape[1]):
+def _as_centers(values: ArrayLike, n_clusters: int, x: np.ndarray) -> np.ndarray:
+	centers = as_matrix(values).astype(x.dtype, copy=False)
+	if centers.shape != (n_clusters, x.shape[1]):
 		raise ValueError(
 			f"init has shape {centers.shape}, but {n_clusters} centers "
-			f"with {X.shape[1]} features are needed"
+			f"with {x.shape[1]} features are needed"
 		)
 
 	return centers

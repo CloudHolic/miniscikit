@@ -81,18 +81,18 @@ class HistGradientBoostingRegressor(Regressor, HistGradientBoosting):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		sample_weight: ArrayLike | None = None,
 		*,
-		X_val: ArrayLike | None = None,
+		x_val: ArrayLike | None = None,
 		y_val: ArrayLike | None = None,
 		sample_weight_val: ArrayLike | None = None,
 	) -> Self:
 		"""Add trees one by one, each fitted to the gradients of the loss so far."""
 		objective = self._as_objective()
-		X = as_training_matrix(X)
-		weights = None if sample_weight is None else as_nonnegative_weights(sample_weight, len(X))
+		x = as_training_matrix(x)
+		weights = None if sample_weight is None else as_nonnegative_weights(sample_weight, len(x))
 
 		def as_targets(values: ArrayLike, n_samples: int) -> np.ndarray:
 			targets = as_vector(as_flat(values), n_samples)
@@ -100,19 +100,19 @@ class HistGradientBoostingRegressor(Regressor, HistGradientBoosting):
 
 			return targets
 
-		data = Samples(X, as_targets(y, len(X)), weights)
-		given = as_validation_samples(X_val, y_val, sample_weight_val, X.shape[1], as_targets)
+		data = Samples(x, as_targets(y, len(x)), weights)
+		given = as_validation_samples(x_val, y_val, sample_weight_val, x.shape[1], as_targets)
 		self._fit(data, given, objective, stratified=False)
 
 		return self
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Predicted target of each sample."""
-		return self._predicted(self._raw(X))
+		return self._predicted(self._raw(x))
 
-	def staged_predict(self, X: ArrayLike) -> Iterator[np.ndarray]:
+	def staged_predict(self, x: ArrayLike) -> Iterator[np.ndarray]:
 		"""Predicted targets after each round."""
-		for raw in self._staged_raw(X):
+		for raw in self._staged_raw(x):
 			yield self._predicted(raw)
 
 	def _truth(self, y: np.ndarray) -> np.ndarray:

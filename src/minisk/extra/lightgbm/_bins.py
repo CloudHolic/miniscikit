@@ -17,16 +17,16 @@ class Bins:
 
 	def __init__(
 		self,
-		X: np.ndarray,
+		x: np.ndarray,
 		categorical: np.ndarray,
 		params: LGBMParams,
 		max_bins: np.ndarray,
 		rng: np.random.Generator,
 	) -> None:
-		n_samples = len(X)
+		n_samples = len(x)
 		count = params.bin_construct_sample_cnt
 		rows = np.sort(rng.choice(n_samples, count, replace=False)) if n_samples > count else None
-		sample = X if rows is None else X[rows]
+		sample = x if rows is None else x[rows]
 
 		self.kinds: list[str] = []
 		self.uppers: list[np.ndarray] = []
@@ -66,9 +66,9 @@ class Bins:
 
 		return self.n_bins + missing
 
-	def prepare(self, X: np.ndarray) -> np.ndarray:
-		"""Copy of ``X`` with NaN for every missing value and the bin of each category."""
-		prepared = X.astype(np.float64, copy=True)
+	def prepare(self, x: np.ndarray) -> np.ndarray:
+		"""Copy of ``x`` with NaN for every missing value and the bin of each category."""
+		prepared = x.astype(np.float64, copy=True)
 
 		for feature, kind in enumerate(self.kinds):
 			column = prepared[:, feature]

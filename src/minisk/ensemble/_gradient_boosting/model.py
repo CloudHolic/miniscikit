@@ -55,10 +55,10 @@ class GradientBoosting(Estimator):
 	tol: float
 	ccp_alpha: float
 
-	def apply(self, X: ArrayLike) -> np.ndarray:
+	def apply(self, x: ArrayLike) -> np.ndarray:
 		"""Leaf that each sample reaches in each tree."""
-		X = self._as_new_samples(X)
-		leaves = [[tree.tree_.apply(X) for tree in trees] for trees in self.estimators_]
+		x = self._as_new_samples(x)
+		leaves = [[tree.tree_.apply(x) for tree in trees] for trees in self.estimators_]
 
 		return np.array(leaves, dtype=np.float64).transpose(2, 0, 1)
 
@@ -76,7 +76,7 @@ class GradientBoosting(Estimator):
 
 	def _fit(
 		self,
-		X: np.ndarray,
+		x: np.ndarray,
 		y: np.ndarray,
 		sample_weight: ArrayLike | None,
 		monitor: Monitor | None,
@@ -88,33 +88,33 @@ class GradientBoosting(Estimator):
 		n_estimators = as_integer("n_estimators", self.n_estimators, low=1)
 		continued = self._continues()
 		if continued:
-			self._check_continued(n_estimators, X.shape[1], objective)
+			self._check_continued(n_estimators, x.shape[1], objective)
 
-		weights = as_nonnegative_weights(sample_weight, len(X))
+		weights = as_nonnegative_weights(sample_weight, len(x))
 		drawn = as_generator(self.random_state).integers(MAX_SEED, size=n_estimators + 1)
 		split_seed, *seeds = drawn.tolist()
-		(X, y, weights), held_out = self._split(X, y, weights, split_seed, stratified=stratified)
+		(x, y, weights), held_out = self._split(x, y, weights, split_seed, stratified=stratified)
 
 		init = (
 			self.init_
 			if continued
-			else self._fitted_init(objective, X, y, None if sample_weight is None else weights)
+			else self._fitted_init(objective, x, y, None if sample_weight is None else weights)
 		)
 		rounds = self._rounds.copy() if continued else Rounds()
 
-		def samples(X: np.ndarray, y: np.ndarray, weights: np.ndarray) -> Samples:
-			data = Samples(X, y, weights, _starting_scores(init, objective, X))
+		def samples(x: np.ndarray, y: np.ndarray, weights: np.ndarray) -> Samples:
+			data = Samples(x, y, weights, _starting_scores(init, objective, x))
 			for trees in rounds.trees:
 				data.add(trees, params.learning_rate)
 
 			return data
 
-		data = samples(X, y, weights)
+		data = samples(x, y, weights)
 		validation = None if held_out is None else samples(*held_out)
 
 		def store() -> None:
 			self.init_, self._objective, self._rounds = init, objective, rounds
-			self.n_features_in_ = X.shape[1]
+			self.n_features_in_ = x.shape[1]
 			self._set_results()
 
 		def stops(sampled: np.ndarray) -> bool:
@@ -149,7 +149,7 @@ class GradientBoosting(Estimator):
 		)
 
 	def _split(
-		self, X: np.ndarray, y: np.ndarray, weights: np.ndarray, seed: int, *, stratified: bool
+		self, x: np.ndarray, y: np.ndarray, weights: np.ndarray, seed: int, *, stratified: bool
 	) -> tuple[_Split, _Split | None]:
 		"""Samples to train on, and those held out to decide when to stop."""
 		fraction = as_real(
@@ -161,10 +161,10 @@ class GradientBoosting(Estimator):
 			open_high=True,
 		)
 		if self.n_iter_no_change is None:
-			return (X, y, weights), None
+			return (x, y, weights), None
 
 		parts = train_test_split(
-			X,
+			x,
 			y,
 			weights,
 			test_size=fraction,
@@ -197,13 +197,13 @@ class GradientBoosting(Estimator):
 	def _fitted_init(
 		self,
 		objective: Objective,
-		X: np.ndarray,
+		x: np.ndarray,
 		y: np.ndarray,
 		sample_weight: np.ndarray | None,
 	) -> InitialEstimator | Literal["zero"]:
 		init = objective.prior() if self.init is None else self.init
 		if isinstance(init, InitialEstimator):
-			fit_initial(init, X, y, sample_weight)
+			fit_initial(init, x, y, sample_weight)
 			return init
 		if isinstance(init, str) and init == "zero":
 			return "zero"
@@ -241,36 +241,36 @@ class GradientBoosting(Estimator):
 			for name in ("oob_scores_", "oob_improvement_", "oob_score_"):
 				vars(self).pop(name, None)
 
-	def _raw(self, X: ArrayLike) -> np.ndarray:
-		*_, raw = self._staged_raw(X)
+	def _raw(self, x: ArrayLike) -> np.ndarray:
+		*_, raw = self._staged_raw(x)
 
 		return raw
 
-	def _staged_raw(self, X: ArrayLike) -> Iterator[np.ndarray]:
-		X = self._as_new_samples(X)
-		raw = _starting_scores(self.init_, self._objective, X)
+	def _staged_raw(self, x: ArrayLike) -> Iterator[np.ndarray]:
+		x = self._as_new_samples(x)
+		raw = _starting_scores(self.init_, self._objective, x)
 		for trees in self.estimators_:
-			raw = raw + self.learning_rate * tree_values(trees, X)
+			raw = raw + self.learning_rate * tree_values(trees, x)
 			yield raw
 
 
 def _starting_scores(
-	init: InitialEstimator | Literal["zero"], objective: Objective, X: np.ndarray
+	init: InitialEstimator | Literal["zero"], objective: Objective, x: np.ndarray
 ) -> np.ndarray:
 	if init == "zero":
-		return np.zeros((len(X), objective.n_outputs))
+		return np.zeros((len(x), objective.n_outputs))
 
-	return objective.starting_scores(init, X)
+	return objective.starting_scores(init, x)
 
 
 def _monitored(data: Samples, validation: Samples | None, sampled: np.ndarray) -> dict[str, Any]:
 	return {
-		"X": data.X,
+		"x": data.x,
 		"y": data.y,
 		"sample_weight": data.weights,
 		"sample_mask": sampled,
 		"raw_predictions": data.raw,
-		"X_val": None if validation is None else validation.X,
+		"x_val": None if validation is None else validation.x,
 		"y_val": None if validation is None else validation.y,
 		"sample_weight_val": None if validation is None else validation.weights,
 	}

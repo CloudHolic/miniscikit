@@ -8,7 +8,7 @@ from minisk._linalg.lu import pivoted_lower
 
 
 def randomized_svd(
-	X: np.ndarray,
+	x: np.ndarray,
 	k: int,
 	*,
 	n_oversamples: int,
@@ -17,20 +17,20 @@ def randomized_svd(
 	rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 	"""Approximate the ``k`` largest singular triplets from a random sample of the range."""
-	if X.shape[0] < X.shape[1]:
+	if x.shape[0] < x.shape[1]:
 		u, s, vt = randomized_svd(
-			X.T, k, n_oversamples=n_oversamples, n_iter=n_iter, normalizer=normalizer, rng=rng
+			x.T, k, n_oversamples=n_oversamples, n_iter=n_iter, normalizer=normalizer, rng=rng
 		)
 		return vt.T, s, u.T
 
 	# More samples than columns cannot span more than the whole range.
-	n_random = min(k + n_oversamples, X.shape[1])
-	basis = X @ rng.standard_normal((X.shape[1], n_random)).astype(X.dtype)
+	n_random = min(k + n_oversamples, x.shape[1])
+	basis = x @ rng.standard_normal((x.shape[1], n_random)).astype(x.dtype)
 	for _ in range(n_iter):
-		basis = X @ _normalize(X.T @ _normalize(basis, normalizer), normalizer)
+		basis = x @ _normalize(x.T @ _normalize(basis, normalizer), normalizer)
 
 	basis = np.linalg.qr(basis)[0]
-	u, s, vt = np.linalg.svd(basis.T @ X, full_matrices=False)
+	u, s, vt = np.linalg.svd(basis.T @ x, full_matrices=False)
 
 	return (basis @ u)[:, :k], s[:k], vt[:k]
 

@@ -49,7 +49,7 @@ class LogisticObjective:
 
 	def __init__(
 		self,
-		X: np.ndarray,
+		x: np.ndarray,
 		codes: np.ndarray,
 		weights: np.ndarray,
 		*,
@@ -58,10 +58,10 @@ class LogisticObjective:
 		l2: float,
 		fit_intercept: bool,
 	) -> None:
-		self.rows = np.column_stack([X, np.ones(len(X))]) if fit_intercept else X
+		self.rows = np.column_stack([x, np.ones(len(x))]) if fit_intercept else x
 		self.n_outputs = 1 if n_classes == 2 else n_classes
 		penalized = np.ones(self.rows.shape[1])
-		penalized[X.shape[1] :] = 0
+		penalized[x.shape[1] :] = 0
 		self.l1 = np.tile(l1 * penalized, self.n_outputs)
 		self.l2 = np.tile(l2 * penalized, self.n_outputs)
 		self._fit_intercept = fit_intercept

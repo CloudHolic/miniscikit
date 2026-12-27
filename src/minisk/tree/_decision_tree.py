@@ -55,15 +55,15 @@ class _DecisionTree(Estimator):
 	monotonic_cst: ArrayLike | None
 	categorical_features: ArrayLike | Literal["from_dtype"] | None
 
-	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Grow the tree on the samples."""
 		raise NotImplementedError
 
-	def apply(self, X: ArrayLike) -> np.ndarray:
+	def apply(self, x: ArrayLike) -> np.ndarray:
 		"""Leaf that each sample reaches."""
-		X = self._as_tree_samples(X)
+		x = self._as_tree_samples(x)
 
-		return self.tree_.apply(X)
+		return self.tree_.apply(x)
 
 	def get_depth(self) -> int:
 		"""Depth of the tree, 0 for single leaf."""
@@ -78,11 +78,11 @@ class _DecisionTree(Estimator):
 		return self.tree_.n_leaves
 
 	def cost_complexity_pruning_path(
-		self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None
 	) -> Bunch:
 		"""Effective alphas of the subtrees pruned in turn, with the leaf impurity after each."""
 		grown = type(self)(**(self.get_params() | {"ccp_alpha": 0.0}))
-		alphas, impurities = pruning_path(grown.fit(X, y, sample_weight).tree_)
+		alphas, impurities = pruning_path(grown.fit(x, y, sample_weight).tree_)
 
 		return Bunch(ccp_alphas=alphas, impurities=impurities)
 
@@ -97,13 +97,13 @@ class _DecisionTree(Estimator):
 
 	def _grow(
 		self,
-		X: np.ndarray,
+		x: np.ndarray,
 		measure: Measure,
 		n_outputs: int,
 		weights: np.ndarray,
 		categorical: np.ndarray | None,
 	) -> None:
-		n_samples, n_features = X.shape
+		n_samples, n_features = x.shape
 		check_choice("splitter", self.splitter, ("best", "random"))
 
 		if categorical is not None and n_outputs > 1 and self.splitter == "best":
@@ -118,9 +118,9 @@ class _DecisionTree(Estimator):
 			raise ValueError("Categorical features cannot have monotonic constraints")
 
 		rules, leaf_size = self._rules(n_samples, n_features)
-		category_codes = None if categorical is None else CategoryCodes(X, categorical)
+		category_codes = None if categorical is None else CategoryCodes(x, categorical)
 		if category_codes is not None:
-			X = category_codes.encode(X)
+			x = category_codes.encode(x)
 
 		leaf_weight = self.min_weight_fraction_leaf * weights.sum()
 		n_categories = (
@@ -131,10 +131,10 @@ class _DecisionTree(Estimator):
 		rng = as_generator(self.random_state)
 		split_rules = TreeSplitRules()
 		search = (
-			SortedSplits(X, measure, split_rules, leaf_size, leaf_weight, n_categories, directions)
+			SortedSplits(x, measure, split_rules, leaf_size, leaf_weight, n_categories, directions)
 			if self.splitter == "best"
 			else RandomSplits(
-				X, measure, split_rules, leaf_size, leaf_weight, n_categories, directions, rng
+				x, measure, split_rules, leaf_size, leaf_weight, n_categories, directions, rng
 			)
 		)
 		tree, _ = grow_greedy(search, np.flatnonzero(weights), rules, rng)
@@ -178,15 +178,15 @@ class _DecisionTree(Estimator):
 
 		return rules, leaf_size
 
-	def _leaf_values(self, X: ArrayLike) -> np.ndarray:
-		X = self._as_tree_samples(X)
+	def _leaf_values(self, x: ArrayLike) -> np.ndarray:
+		x = self._as_tree_samples(x)
 
-		return self.tree_.predict(X)
+		return self.tree_.predict(x)
 
-	def _as_tree_samples(self, X: ArrayLike) -> np.ndarray:
-		X = self._as_new_samples(X, allow_nan=True)
+	def _as_tree_samples(self, x: ArrayLike) -> np.ndarray:
+		x = self._as_new_samples(x, allow_nan=True)
 
-		return X if self._category_codes is None else self._category_codes.encode(X)
+		return x if self._category_codes is None else self._category_codes.encode(x)
 
 
 class DecisionTreeClassifier(LogProbabilityClassifier, _DecisionTree):
@@ -228,22 +228,22 @@ class DecisionTreeClassifier(LogProbabilityClassifier, _DecisionTree):
 		self.monotonic_cst = monotonic_cst
 		self.categorical_features = categorical_features
 
-	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Grow the tree that splits the samples into groups of purer classes."""
 		criteria = {"gini": Gini, "entropy": Entropy, "log_loss": Entropy}
 		check_choice("criterion", self.criterion, criteria)
 
-		X = as_matrix(X, allow_nan=True)
+		x = as_matrix(x, allow_nan=True)
 		classes, codes = as_class_codes(y)
-		_check_same_length(X, codes)
+		_check_same_length(x, codes)
 
-		weights = as_nonnegative_weights(sample_weight, len(X))
+		weights = as_nonnegative_weights(sample_weight, len(x))
 		weights = weights * class_sample_weights(self.class_weight, classes, codes)
 		if not weights.any():
 			raise ValueError("class_weight leaves no sample with a positive weight")
 
 		n_classes = np.array([len(output) for output in classes])
-		categorical = as_categorical_mask(self.categorical_features, X.shape[1])
+		categorical = as_categorical_mask(self.categorical_features, x.shape[1])
 		if categorical is not None and n_classes.max() > 2 and self.splitter == "best":
 			raise ValueError(
 				'Categorical features with splitter="best" need binary classification, '
@@ -256,7 +256,7 @@ class DecisionTreeClassifier(LogProbabilityClassifier, _DecisionTree):
 
 		objective = criteria[self.criterion](n_classes.tolist())
 		measure = SumMeasure(objective.statistics(codes, weights), objective)
-		self._grow(X, measure, len(classes), weights, categorical)
+		self._grow(x, measure, len(classes), weights, categorical)
 
 		single = len(classes) == 1
 		self.classes_ = classes[0] if single else classes
@@ -264,9 +264,9 @@ class DecisionTreeClassifier(LogProbabilityClassifier, _DecisionTree):
 
 		return self
 
-	def predict_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:
+	def predict_proba(self, x: ArrayLike) -> np.ndarray | list[np.ndarray]:
 		"""Class proportions of the leaf each sample reaches, 1 array per output if several."""
-		values = self._leaf_values(X)
+		values = self._leaf_values(x)
 		if isinstance(self.classes_, list):
 			return [values[:, output, : len(c)] for output, c in enumerate(self.classes_)]
 
@@ -307,20 +307,20 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 		self.monotonic_cst = monotonic_cst
 		self.categorical_features = categorical_features
 
-	def fit(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> Self:
 		"""Grow the tree that splits the samples into groups of closer targets."""
 		objectives = {"squared_error": SquaredError, "poisson": Poisson}
 		check_choice("criterion", self.criterion, [*objectives, "absolute_error"])
 
-		X = as_matrix(X, allow_nan=True)
+		x = as_matrix(x, allow_nan=True)
 		targets = as_columns(y).astype(np.float64)
-		_check_same_length(X, targets)
-		weights = as_nonnegative_weights(sample_weight, len(X))
+		_check_same_length(x, targets)
+		weights = as_nonnegative_weights(sample_weight, len(x))
 
 		if self.criterion == "poisson":
 			_check_poisson_targets(targets, weights)
 
-		categorical = as_categorical_mask(self.categorical_features, X.shape[1])
+		categorical = as_categorical_mask(self.categorical_features, x.shape[1])
 		if self.criterion == "absolute_error":
 			if categorical is not None:
 				raise ValueError(
@@ -332,13 +332,13 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 			objective = objectives[self.criterion](targets.shape[1])
 			measure = SumMeasure(objective.statistics(targets, weights), objective)
 
-		self._grow(X, measure, targets.shape[1], weights, categorical)
+		self._grow(x, measure, targets.shape[1], weights, categorical)
 
 		return self
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Mean target of the leaf each sample reaches, with 1 column per output if several."""
-		values = self._leaf_values(X)[:, :, 0]
+		values = self._leaf_values(x)[:, :, 0]
 
 		return values[:, 0] if self.n_outputs_ == 1 else values
 
@@ -350,9 +350,9 @@ def _check_poisson_targets(targets: np.ndarray, weights: np.ndarray) -> None:
 		raise ValueError("Poisson regression needs targets with a positive weighted sum")
 
 
-def _check_same_length(X: np.ndarray, targets: np.ndarray) -> None:
-	if len(targets) != len(X):
-		raise ValueError(f"y has {len(targets)} samples, but X has {len(X)}")
+def _check_same_length(x: np.ndarray, targets: np.ndarray) -> None:
+	if len(targets) != len(x):
+		raise ValueError(f"y has {len(targets)} samples, but x has {len(x)}")
 
 
 def _as_count(name: str, value: float, n_samples: int, minimum: int, *, closed: bool) -> int:

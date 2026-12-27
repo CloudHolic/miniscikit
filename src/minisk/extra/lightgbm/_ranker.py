@@ -35,7 +35,7 @@ class LGBMRanker(LGBMBase):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		sample_weight: ArrayLike | None = None,
 		init_score: ArrayLike | None = None,
@@ -49,11 +49,11 @@ class LGBMRanker(LGBMBase):
 		eval_at: ArrayLike | None = (1, 2, 3, 4, 5),
 		feature_name: FeatureName = "auto",
 		categorical_feature: CategoricalFeature = "auto",
-		eval_X: EvalArrays = None,
+		eval_x: EvalArrays = None,
 		eval_y: EvalArrays = None,
 	) -> Self:
 		"""Fit the trees to the order of the samples in each group, given by the group sizes."""
-		n_samples = len(as_samples(X, type(self).__name__, fitting=True))
+		n_samples = len(as_samples(x, type(self).__name__, fitting=True))
 		groups = as_groups(group, n_samples)
 		labels = as_targets(y, n_samples)
 		weights = as_weights(sample_weight, n_samples)
@@ -71,9 +71,9 @@ class LGBMRanker(LGBMBase):
 			)
 
 		eval_sets = evaluation_sets(
-			eval_X,
+			eval_x,
 			eval_y,
-			(X, y, weights, init_score),
+			(x, y, weights, init_score),
 			type(self).__name__,
 			as_targets,
 			names=eval_names,
@@ -81,7 +81,7 @@ class LGBMRanker(LGBMBase):
 			init_scores=eval_init_score,
 		)
 		self._fit(
-			X,
+			x,
 			labels,
 			weights,
 			classifier=False,
@@ -105,7 +105,7 @@ def _with_groups(
 	if not sets:
 		return []
 	if eval_group is None:
-		raise ValueError("eval_group cannot be None if eval_X and eval_y are provided")
+		raise ValueError("eval_group cannot be None if eval_x and eval_y are provided")
 
 	given = per_set("eval_group", eval_group, len(sets))
 	if len(eval_group) != len(sets):

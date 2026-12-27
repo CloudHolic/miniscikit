@@ -66,7 +66,7 @@ class GaussianMixture(Estimator):
 		self.random_state = random_state
 		self.warm_start = warm_start
 
-	def fit(self, X: ArrayLike, y: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike | None = None) -> Self:
 		"""Find the most likely mixture, keeping the best of ``n_init`` runs."""
 		n_components = as_integer("n_components", self.n_components, low=1)
 		reg_covar = as_real("reg_covar", self.reg_covar, low=0)
@@ -78,17 +78,17 @@ class GaussianMixture(Estimator):
 		form = self._form()
 		rng = as_generator(self.random_state)
 
-		X = as_matrix(X)
-		check_enough_samples(len(X), n_components=n_components)
-		if len(X) < 2:
+		x = as_matrix(x)
+		check_enough_samples(len(x), n_components=n_components)
+		if len(x) < 2:
 			raise ValueError("A covariance needs at least 2 samples, got 1")
-		samples = X.astype(np.float64)
+		samples = x.astype(np.float64)
 
 		if warm_start and hasattr(self, "means_"):
-			starts, bound = [self._reached(form, n_components, X.shape[1])], self.lower_bound_
+			starts, bound = [self._reached(form, n_components, x.shape[1])], self.lower_bound_
 		else:
 			n_runs = 1 if warm_start else n_init
-			given = self._given(form, n_components, X.shape[1])
+			given = self._given(form, n_components, x.shape[1])
 			starts = [self._start(form, samples, given, reg_covar, rng) for _ in range(n_runs)]
 			bound = -np.inf
 
@@ -99,7 +99,7 @@ class GaussianMixture(Estimator):
 			for start in starts
 		]
 		best = max(runs, key=lambda run: run.bounds[-1] if run.bounds else bound)
-		self._store(best, bound, X)
+		self._store(best, bound, x)
 		if max_iter > 0 and not best.converged:
 			warn_caller(
 				"The best run did not converge, try a larger max_iter or tol, or other init_params",
@@ -108,25 +108,25 @@ class GaussianMixture(Estimator):
 
 		return self
 
-	def fit_predict(self, X: ArrayLike, y: ArrayLike | None = None) -> np.ndarray:
+	def fit_predict(self, x: ArrayLike, y: ArrayLike | None = None) -> np.ndarray:
 		"""Fit to the samples and return the most probable component of each."""
-		return self.fit(X).predict(X)
+		return self.fit(x).predict(x)
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Most probable component of each sample."""
-		return self._log_joint(X).argmax(axis=1)
+		return self._log_joint(x).argmax(axis=1)
 
-	def predict_proba(self, X: ArrayLike) -> np.ndarray:
+	def predict_proba(self, x: ArrayLike) -> np.ndarray:
 		"""Probability of each component for each sample."""
-		return softmax(self._log_joint(X), axis=1)
+		return softmax(self._log_joint(x), axis=1)
 
-	def score_samples(self, X: ArrayLike) -> np.ndarray:
+	def score_samples(self, x: ArrayLike) -> np.ndarray:
 		"""Log density of each sample."""
-		return logsumexp(self._log_joint(X), axis=1)
+		return logsumexp(self._log_joint(x), axis=1)
 
-	def score(self, X: ArrayLike, y: ArrayLike | None = None) -> float:
+	def score(self, x: ArrayLike, y: ArrayLike | None = None) -> float:
 		"""Mean log density of the samples."""
-		return float(self.score_samples(X).mean())
+		return float(self.score_samples(x).mean())
 
 	def sample(self, n_samples: int = 1) -> tuple[np.ndarray, np.ndarray]:
 		"""Random samples and the component of each, in the order of the components."""
@@ -145,15 +145,15 @@ class GaussianMixture(Estimator):
 
 		return samples, components
 
-	def aic(self, X: ArrayLike) -> float:
+	def aic(self, x: ArrayLike) -> float:
 		"""Akaike information criterion on the samples, where lower is better."""
-		log_likelihood = float(self.score_samples(X).sum())
+		log_likelihood = float(self.score_samples(x).sum())
 
 		return 2 * self._n_parameters() - 2 * log_likelihood
 
-	def bic(self, X: ArrayLike) -> float:
+	def bic(self, x: ArrayLike) -> float:
 		"""Bayesian information criterion on the samples, where lower is better."""
-		log_densities = self.score_samples(X)
+		log_densities = self.score_samples(x)
 		penalty = self._n_parameters() * math.log(len(log_densities))
 
 		return penalty - 2 * float(log_densities.sum())
@@ -163,8 +163,8 @@ class GaussianMixture(Estimator):
 
 		return COVARIANCE_FORMS[self.covariance_type]
 
-	def _log_joint(self, X: ArrayLike) -> np.ndarray:
-		X = self._as_new_samples(X)
+	def _log_joint(self, x: ArrayLike) -> np.ndarray:
+		x = self._as_new_samples(x)
 		mixture = Mixture(
 			self._form(),
 			self.weights_,
@@ -173,7 +173,7 @@ class GaussianMixture(Estimator):
 			self.precisions_cholesky_,
 		)
 
-		return mixture.log_joint(X.astype(np.float64)).astype(X.dtype)
+		return mixture.log_joint(x.astype(np.float64)).astype(x.dtype)
 
 	def _n_parameters(self) -> int:
 		n_components, n_features = self.means_.shape
@@ -203,15 +203,15 @@ class GaussianMixture(Estimator):
 	def _start(
 		self,
 		form: CovarianceForm,
-		X: np.ndarray,
+		x: np.ndarray,
 		given: tuple[np.ndarray | None, np.ndarray | None, np.ndarray | None],
 		reg_covar: float,
 		rng: np.random.Generator,
 	) -> Mixture:
 		weights, means, covariances = given
 		if weights is None or means is None or covariances is None:
-			responsibilities = initial_responsibilities(X, self.n_components, self.init_params, rng)
-			found = estimate(form, X, responsibilities, reg_covar)
+			responsibilities = initial_responsibilities(x, self.n_components, self.init_params, rng)
+			found = estimate(form, x, responsibilities, reg_covar)
 			weights = found[0] if weights is None else weights
 			means = found[1] if means is None else means
 			covariances = found[2] if covariances is None else covariances
@@ -226,15 +226,15 @@ class GaussianMixture(Estimator):
 
 		return mixture_of(form, self.weights_, means, covariances)
 
-	def _store(self, run: Run, bound: float, X: np.ndarray) -> None:
+	def _store(self, run: Run, bound: float, x: np.ndarray) -> None:
 		mixture = run.mixture
-		self.weights_ = mixture.weights.astype(X.dtype)
-		self.means_ = mixture.means.astype(X.dtype)
-		self.covariances_ = mixture.covariances.astype(X.dtype)
-		self.precisions_cholesky_ = mixture.factors.astype(X.dtype)
-		self.precisions_ = mixture.form.inverses(mixture.covariances).astype(X.dtype)
+		self.weights_ = mixture.weights.astype(x.dtype)
+		self.means_ = mixture.means.astype(x.dtype)
+		self.covariances_ = mixture.covariances.astype(x.dtype)
+		self.precisions_cholesky_ = mixture.factors.astype(x.dtype)
+		self.precisions_ = mixture.form.inverses(mixture.covariances).astype(x.dtype)
 		self.converged_ = run.converged
 		self.n_iter_ = len(run.bounds)
 		self.lower_bounds_ = run.bounds
 		self.lower_bound_ = run.bounds[-1] if run.bounds else bound
-		self.n_features_in_ = X.shape[1]
+		self.n_features_in_ = x.shape[1]

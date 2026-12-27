@@ -116,7 +116,7 @@ def _grown(
 	trees = []
 
 	for output, seed in enumerate(rng.integers(MAX_SEED, size=objective.n_outputs).tolist()):
-		tree = new_tree(seed).fit(data.X, targets[:, output], weights)
+		tree = new_tree(seed).fit(data.x, targets[:, output], weights)
 		tree.tree_ = objective.with_leaf_values(tree.tree_, data, rows, output)
 		trees.append(tree)
 

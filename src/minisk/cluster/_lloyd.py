@@ -8,7 +8,7 @@ from minisk.cluster._steps import Clustering, cluster_means
 
 
 def lloyd(
-	X: np.ndarray,
+	x: np.ndarray,
 	weights: np.ndarray,
 	centers: np.ndarray,
 	max_iter: int,
@@ -22,7 +22,7 @@ def lloyd(
 	while n_iter < max_iter:
 		n_iter += 1
 		labels, distances = nearest(centers)
-		moved = cluster_means(X, weights, labels, distances, centers)
+		moved = cluster_means(x, weights, labels, distances, centers)
 		shift = ((moved - centers) ** 2).sum()
 		centers = moved
 

@@ -41,7 +41,7 @@ class Objective(ABC):
 		"""Estimator of the best constant prediction."""
 
 	@abstractmethod
-	def starting_scores(self, init: InitialEstimator, X: np.ndarray) -> np.ndarray:
+	def starting_scores(self, init: InitialEstimator, x: np.ndarray) -> np.ndarray:
 		"""Raw predictions, one column per output, that give the predictions of ``init``."""
 
 	def fitted_to(self, data: Samples) -> Objective:
@@ -55,7 +55,7 @@ class Objective(ABC):
 	def with_leaf_values(self, tree: Tree, data: Samples, rows: np.ndarray, output: int) -> Tree:
 		"""``tree`` with the leaf values that lower the loss of the ``rows`` the most."""
 		return renew_leaves(
-			tree, data.X, rows, lambda members: self._leaf_value(data, members, output)
+			tree, data.x, rows, lambda members: self._leaf_value(data, members, output)
 		)
 
 	def score(self, data: Samples, chosen: np.ndarray | None = None) -> float:
@@ -76,8 +76,8 @@ class Objective(ABC):
 
 
 class _ResidualObjective(Objective):
-	def starting_scores(self, init: InitialEstimator, X: np.ndarray) -> np.ndarray:
-		return np.asarray(init.predict(X), dtype=np.float64).reshape(len(X), 1)
+	def starting_scores(self, init: InitialEstimator, x: np.ndarray) -> np.ndarray:
+		return np.asarray(init.predict(x), dtype=np.float64).reshape(len(x), 1)
 
 	def _leaf_value(self, data: Samples, members: np.ndarray, output: int) -> float:
 		residuals = data.y[members] - data.raw[members, output]
@@ -171,12 +171,12 @@ class _ProbabilityObjective(Objective):
 	def prior(self) -> InitialEstimator:
 		return PriorClassifier()
 
-	def starting_scores(self, init: InitialEstimator, X: np.ndarray) -> np.ndarray:
+	def starting_scores(self, init: InitialEstimator, x: np.ndarray) -> np.ndarray:
 		if not isinstance(init, InitialClassifier):
 			raise ValueError(f"The initial estimator {init!r} needs the method predict_proba")
 
-		probabilities = np.asarray(init.predict_proba(X), dtype=np.float64)
-		if probabilities.shape != (len(X), self.n_classes):
+		probabilities = np.asarray(init.predict_proba(x), dtype=np.float64)
+		if probabilities.shape != (len(x), self.n_classes):
 			raise ValueError(
 				f"The initial estimator must predict {self.n_classes} probabilities per sample, "
 				f"got the shape {probabilities.shape}"

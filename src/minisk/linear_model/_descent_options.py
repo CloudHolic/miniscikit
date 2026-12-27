@@ -12,20 +12,20 @@ from minisk._core.random import Seed, as_generator
 type Selection = Literal["cyclic", "random"]
 
 
-def gram_matrix(precompute: bool | Literal["auto"] | ArrayLike, X: np.ndarray) -> np.ndarray | None:
+def gram_matrix(precompute: bool | Literal["auto"] | ArrayLike, x: np.ndarray) -> np.ndarray | None:
 	"""Products of the features, computed or given, or None to work on the samples."""
 	if isinstance(precompute, str):
 		check_choice("precompute", precompute, ("auto",))
-		precompute = X.shape[0] > X.shape[1]
+		precompute = x.shape[0] > x.shape[1]
 	if isinstance(precompute, bool | np.bool):
-		return X.T @ X if precompute else None
+		return x.T @ x if precompute else None
 
-	n_features = X.shape[1]
-	gram = as_shaped("precompute", precompute, (n_features, n_features), X.dtype)
-	expected = X.T @ X.sum(axis=1)
-	tolerance = np.sqrt(np.finfo(X.dtype).eps) * float(np.abs(gram).sum(axis=1).max())
+	n_features = x.shape[1]
+	gram = as_shaped("precompute", precompute, (n_features, n_features), x.dtype)
+	expected = x.T @ x.sum(axis=1)
+	tolerance = np.sqrt(np.finfo(x.dtype).eps) * float(np.abs(gram).sum(axis=1).max())
 	if np.abs(gram.sum(axis=1) - expected).max() > tolerance:
-		raise ValueError("The Gram matrix given by precompute is not the one of X")
+		raise ValueError("The Gram matrix given by precompute is not the one of x")
 
 	return gram
 

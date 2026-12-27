@@ -69,30 +69,30 @@ class GradientBoostingRegressor(Regressor, GradientBoosting):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		sample_weight: ArrayLike | None = None,
 		monitor: Monitor | None = None,
 	) -> Self:
 		"""Add trees one by one, each fitted to the negative gradients of the loss so far."""
-		X = as_matrix(X)
-		targets = as_vector(as_flat(y), len(X))
-		self._fit(X, targets, sample_weight, monitor, self._as_objective(), stratified=False)
+		x = as_matrix(x)
+		targets = as_vector(as_flat(y), len(x))
+		self._fit(x, targets, sample_weight, monitor, self._as_objective(), stratified=False)
 
 		return self
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Predicted target of each sample."""
-		return self._raw(X)[:, 0]
+		return self._raw(x)[:, 0]
 
-	def staged_predict(self, X: ArrayLike) -> Iterator[np.ndarray]:
+	def staged_predict(self, x: ArrayLike) -> Iterator[np.ndarray]:
 		"""Predicted targets after each round."""
-		for raw in self._staged_raw(X):
+		for raw in self._staged_raw(x):
 			yield raw[:, 0]
 
-	def apply(self, X: ArrayLike) -> np.ndarray:
+	def apply(self, x: ArrayLike) -> np.ndarray:
 		"""Leaf that each sample reaches in each tree."""
-		return super().apply(X)[:, :, 0]
+		return super().apply(x)[:, :, 0]
 
 	def _as_objective(self) -> Objective:
 		alpha = as_real("alpha", self.alpha, low=0, high=1, open_low=True, open_high=True)

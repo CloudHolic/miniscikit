@@ -58,7 +58,7 @@ def feature_importance(
 	fitted: Fitted, kind: EFstrType | str, given: ImportanceArguments
 ) -> np.ndarray:
 	"""Importance of the features, for the whole model or for each of the samples."""
-	model, kind = fitted.model, as_member("type", kind, EFstrType)
+	model, kind = fitted.model, as_member("importance_type", kind, EFstrType)
 	if kind is EFstrType.FeatureImportance:
 		ranks = is_ranking(fitted.loss_name)
 		kind = EFstrType.LossFunctionChange if ranks else EFstrType.PredictionValuesChange
@@ -73,7 +73,7 @@ def feature_importance(
 	match kind:
 		case EFstrType.LossFunctionChange | EFstrType.SageValues:
 			if not has_labels:
-				raise ValueError(f"{kind.name} needs data=(X, y) with the targets")
+				raise ValueError(f"{kind.name} needs data=(x, y) with the targets")
 			metric = metric_of_loss(fitted.task)
 			judged = _judged(explained, metric, fitted.params.random_seed)
 			if kind is EFstrType.SageValues:
@@ -97,8 +97,8 @@ def feature_importance(
 
 def _explained(fitted: Fitted, data: Data, given: ImportanceArguments) -> tuple[TrainingData, bool]:
 	"""Samples to explain with all that is given of them, and whether that has the targets."""
-	X, y = data if isinstance(data, tuple) else (data, None)
-	samples, _ = fitted.new_samples(X)
+	x, y = data if isinstance(data, tuple) else (data, None)
+	samples, _ = fitted.new_samples(x)
 	n_samples, multipliers = len(samples), fitted.multipliers
 	if y is None:
 		targets, multipliers = np.zeros((n_samples, fitted.task.n_targets)), None
@@ -186,8 +186,8 @@ def _shap_values(
 	if given.reference_data is None:
 		found = group_contributions(model, samples, groups, way)
 	else:
-		X = given.reference_data
-		reference, _ = fitted.new_samples(X[0] if isinstance(X, tuple) else X)
+		x = given.reference_data
+		reference, _ = fitted.new_samples(x[0] if isinstance(x, tuple) else x)
 		match output:
 			case "Raw":
 				found = contributions_against(model, samples, reference, groups)
@@ -202,7 +202,7 @@ def _shap_values(
 					raise ValueError("A ranking loss has no value for a sample alone")
 				if not has_labels or fitted.task.n_outputs > 1:
 					raise ValueError(
-						"model_output='LossFunction' needs data=(X, y) with the targets, and a "
+						"model_output='LossFunction' needs data=(x, y) with the targets, and a "
 						"model with one output"
 					)
 				loss = partial(metric_of_loss(fitted.task).of_each, explained.targets.y)

@@ -36,17 +36,17 @@ def conjugate_gradient(
 
 
 def lsqr(
-	X: np.ndarray, b: np.ndarray, *, damp: float, tol: float, max_iter: int
+	x: np.ndarray, b: np.ndarray, *, damp: float, tol: float, max_iter: int
 ) -> tuple[np.ndarray, int]:
 	"""Damped least squares solution by Paige and Saunders (1982), and its iterations."""
 	eps = np.finfo(np.float64).eps
-	x = np.zeros(X.shape[1], X.dtype)
+	solution = np.zeros(x.shape[1], x.dtype)
 
 	b_norm = float(np.linalg.norm(b))
 	left, _ = _normalized(b)
-	right, alpha = _normalized(X.T @ left)
+	right, alpha = _normalized(x.T @ left)
 	if alpha * b_norm == 0:
-		return x, 0
+		return solution, 0
 
 	search = right
 	rho_bar, phi_bar = alpha, b_norm
@@ -54,8 +54,8 @@ def lsqr(
 
 	for n_iter in range(1, max_iter + 1):
 		previous = alpha
-		left, beta = _normalized(X @ right - alpha * left)
-		right, alpha = _normalized(X.T @ left - beta * right)
+		left, beta = _normalized(x @ right - alpha * left)
+		right, alpha = _normalized(x.T @ left - beta * right)
 		squared_norm += previous**2 + beta**2 + damp**2
 
 		# One rotation removes the damping, and another the entry below the diagonal.
@@ -67,22 +67,22 @@ def lsqr(
 		phi, phi_bar = cosine * phi_bar, sine * phi_bar
 		rho_bar = -cosine * alpha
 
-		x = x + phi / rho * search
+		solution = solution + phi / rho * search
 		squared_searches += float(search @ search) / rho**2
 		search = right - sine * alpha / rho * search
 
 		norm = np.sqrt(squared_norm)
 		residual = np.sqrt(phi_bar**2 + damped)
 		normal_residual = alpha * abs(sine * phi) / (norm * residual + eps)
-		scale = norm * float(np.linalg.norm(x)) / b_norm
+		scale = norm * float(np.linalg.norm(solution)) / b_norm
 		if (
 			normal_residual <= max(tol, eps)
 			or residual / b_norm <= max(tol, eps) * (1 + scale)
 			or norm * np.sqrt(squared_searches) >= _MAX_CONDITION
 		):
-			return x, n_iter
+			return solution, n_iter
 
-	return x, max_iter
+	return solution, max_iter
 
 
 def _normalized(vector: np.ndarray) -> tuple[np.ndarray, float]:

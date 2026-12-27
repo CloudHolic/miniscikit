@@ -14,9 +14,9 @@ class Metric(ABC):
 
 	obeys_triangle = True
 
-	def prepare(self, X: np.ndarray) -> np.ndarray:
+	def prepare(self, x: np.ndarray) -> np.ndarray:
 		"""Samples in the form that the other methods take."""
-		return X
+		return x
 
 	@abstractmethod
 	def between(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:

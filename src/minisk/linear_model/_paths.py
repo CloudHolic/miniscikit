@@ -23,15 +23,15 @@ type Path = (
 
 
 def enet_path(
-	X: ArrayLike,
+	x: ArrayLike,
 	y: ArrayLike,
 	*,
 	l1_ratio: float = 0.5,
 	eps: float = 1e-3,
 	alphas: int | ArrayLike = 100,
 	precompute: bool | Literal["auto"] | ArrayLike = "auto",
-	Xy: ArrayLike | None = None,
-	copy_X: bool = True,
+	xy: ArrayLike | None = None,
+	copy_x: bool = True,
 	coef_init: ArrayLike | None = None,
 	return_n_iter: bool = False,
 	positive: bool = False,
@@ -47,44 +47,44 @@ def enet_path(
 	tol = as_real("tol", tol, low=0)
 	rng = order_generator(selection, random_state)
 
-	X = as_matrix(X, copy=as_flag("copy_X", copy_X))
-	targets = as_columns(y).astype(X.dtype)
-	if len(targets) != len(X):
-		raise ValueError(f"y has {len(targets)} samples, but X has {len(X)}")
+	x = as_matrix(x, copy=as_flag("copy_x", copy_x))
+	targets = as_columns(y).astype(x.dtype)
+	if len(targets) != len(x):
+		raise ValueError(f"y has {len(targets)} samples, but x has {len(x)}")
 	joint = np.ndim(y) == 2
 	if as_flag("positive", positive) and joint:
 		raise ValueError("positive=True needs a single target in a 1D array")
 	if not joint:
 		targets = targets[:, 0]
 
-	products = X.T @ targets if Xy is None else as_shaped("Xy", Xy, (X.T @ targets).shape, X.dtype)
-	gram = None if joint else gram_matrix(precompute, X)
+	products = x.T @ targets if xy is None else as_shaped("xy", xy, (x.T @ targets).shape, x.dtype)
+	gram = None if joint else gram_matrix(precompute, x)
 	start = np.zeros_like(products)
 	if coef_init is not None:
-		start = as_shaped("coef_init", coef_init, products.T.shape, X.dtype).T
+		start = as_shaped("coef_init", coef_init, products.T.shape, x.dtype).T
 
 	if isinstance(alphas, int | np.integer):
 		count = as_integer("alphas", alphas, low=1)
-		sequence = _grid(products, len(X) * l1_ratio, eps, count, positive=positive)
+		sequence = _grid(products, len(x) * l1_ratio, eps, count, positive=positive)
 	else:
 		sequence = _penalties(alphas)
 
 	path: list[Descent] = []
 	for alpha in sequence.tolist():
-		penalty = Penalty(alpha * l1_ratio * len(X), alpha * (1 - l1_ratio) * len(X))
+		penalty = Penalty(alpha * l1_ratio * len(x), alpha * (1 - l1_ratio) * len(x))
 		problem = (
-			JointProblem(X, targets, start, penalty)
+			JointProblem(x, targets, start, penalty)
 			if joint
-			else single_problem(X, targets, start, penalty, gram, products, positive=positive)
+			else single_problem(x, targets, start, penalty, gram, products, positive=positive)
 		)
 		path.append(descend(problem, tol=tol, max_iter=max_iter, rng=rng))
 		start = path[-1].coefficients
 	warn_unless_converged(path)
 
-	coefficients = np.zeros((*products.T.shape, 0), X.dtype)
+	coefficients = np.zeros((*products.T.shape, 0), x.dtype)
 	if path:
 		coefficients = np.stack([descent.coefficients.T for descent in path], axis=-1)
-	gaps = np.array([descent.gap / len(X) for descent in path])
+	gaps = np.array([descent.gap / len(x) for descent in path])
 	if return_n_iter:
 		return sequence, coefficients, gaps, [descent.n_iter for descent in path]
 
@@ -92,14 +92,14 @@ def enet_path(
 
 
 def lasso_path(
-	X: ArrayLike,
+	x: ArrayLike,
 	y: ArrayLike,
 	*,
 	eps: float = 1e-3,
 	alphas: int | ArrayLike = 100,
 	precompute: bool | Literal["auto"] | ArrayLike = "auto",
-	Xy: ArrayLike | None = None,
-	copy_X: bool = True,
+	xy: ArrayLike | None = None,
+	copy_x: bool = True,
 	coef_init: ArrayLike | None = None,
 	return_n_iter: bool = False,
 	positive: bool = False,
@@ -110,14 +110,14 @@ def lasso_path(
 ) -> Path:
 	"""Penalties from the largest, with the coefficients and the dual gap at each of them."""
 	return enet_path(
-		X,
+		x,
 		y,
 		l1_ratio=1.0,
 		eps=eps,
 		alphas=alphas,
 		precompute=precompute,
-		Xy=Xy,
-		copy_X=copy_X,
+		xy=xy,
+		copy_x=copy_x,
 		coef_init=coef_init,
 		return_n_iter=return_n_iter,
 		positive=positive,

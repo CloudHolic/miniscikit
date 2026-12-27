@@ -77,33 +77,33 @@ def joined(parts: list[Samples]) -> Samples:
 	)
 
 
-def as_table(X: ArrayLike, *, one_row: bool) -> ArrayLike:
+def as_table(x: ArrayLike, *, one_row: bool) -> ArrayLike:
 	"""Samples in two dimensions, where a single one is a row or a column."""
-	if np.ndim(X) != 1:
-		return X
+	if np.ndim(x) != 1:
+		return x
 
-	values = X if isinstance(X, np.ndarray) else np.asarray(X, dtype=object)
+	values = x if isinstance(x, np.ndarray) else np.asarray(x, dtype=object)
 
 	return values[np.newaxis] if one_row else values[:, np.newaxis]
 
 
-def as_samples(X: ArrayLike, categorical: Collection[int]) -> Samples:
+def as_samples(x: ArrayLike, categorical: Collection[int]) -> Samples:
 	"""Samples with the features at the ``categorical`` indices taken as categories."""
 	# Mixed columns of a nested list keep their own types only as objects.
 	values = (
-		X if isinstance(X, np.ndarray) else np.asarray(X, dtype=object if categorical else None)
+		x if isinstance(x, np.ndarray) else np.asarray(x, dtype=object if categorical else None)
 	)
 	if values.dtype.kind == "c":
 		raise ValueError("Complex data not supported")
 	if values.dtype.kind not in "biufOSU":
-		raise ValueError(f"X must hold numbers or strings, got {values.dtype}")
+		raise ValueError(f"x must hold numbers or strings, got {values.dtype}")
 	if values.ndim != 2:
 		raise ValueError(f"Expected a 2D array, got {values.ndim}D")
 	if not values.shape[1]:
 		raise ValueError("Input data must have at least one feature")
 	if categorical and values.dtype.kind == "f":
 		raise ValueError(
-			"X holds floating point numbers, which can't be categories. "
+			"x holds floating point numbers, which can't be categories. "
 			"Categorical features must be integers or strings"
 		)
 

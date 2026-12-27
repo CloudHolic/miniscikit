@@ -53,29 +53,29 @@ class PCA(Estimator):
 		self.power_iteration_normalizer = power_iteration_normalizer
 		self.random_state = random_state
 
-	def fit(self, X: ArrayLike, y: ArrayLike | None = None) -> Self:
+	def fit(self, x: ArrayLike, y: ArrayLike | None = None) -> Self:
 		"""Find the principal components of the samples."""
-		self._fit(X)
+		self._fit(x)
 
 		return self
 
-	def fit_transform(self, X: ArrayLike, y: ArrayLike | None = None) -> np.ndarray:
+	def fit_transform(self, x: ArrayLike, y: ArrayLike | None = None) -> np.ndarray:
 		"""Fit to the samples and return their coordinates along the components."""
-		scores = self._fit(X)
+		scores = self._fit(x)
 
 		return scores / self._scale if self.whiten else scores
 
-	def transform(self, X: ArrayLike) -> np.ndarray:
+	def transform(self, x: ArrayLike) -> np.ndarray:
 		"""Coordinates of the samples along the components."""
-		scores = (self._as_new_samples(X) - self.mean_) @ self.components_.T
+		scores = (self._as_new_samples(x) - self.mean_) @ self.components_.T
 
 		return scores / self._scale if self.whiten else scores
 
-	def inverse_transform(self, X: ArrayLike) -> np.ndarray:
+	def inverse_transform(self, x: ArrayLike) -> np.ndarray:
 		"""Map coordinates along the components back to the original features."""
 		self._check_fitted()
 
-		scores = as_matrix(X)
+		scores = as_matrix(x)
 		if scores.shape[1] != self.n_components_:
 			raise ValueError(f"Expected {self.n_components_} components, got {scores.shape[1]}")
 
@@ -84,13 +84,13 @@ class PCA(Estimator):
 
 		return scores @ self.components_ + self.mean_
 
-	def score(self, X: ArrayLike, y: ArrayLike | None = None) -> float:
+	def score(self, x: ArrayLike, y: ArrayLike | None = None) -> float:
 		"""Average log-likelihood of the samples."""
-		return float(self.score_samples(X).mean())
+		return float(self.score_samples(x).mean())
 
-	def score_samples(self, X: ArrayLike) -> np.ndarray:
+	def score_samples(self, x: ArrayLike) -> np.ndarray:
 		"""Log-likelihood of each sample."""
-		centered = self._as_new_samples(X) - self.mean_
+		centered = self._as_new_samples(x) - self.mean_
 		variance = self._model_variance()
 		n_features = self.n_features_in_
 		coordinates = centered @ self.components_.T
@@ -131,20 +131,20 @@ class PCA(Estimator):
 
 		return np.array([f"pca{i}" for i in range(self.n_components_)], dtype=object)
 
-	def _fit(self, X: ArrayLike) -> np.ndarray:
-		X = as_matrix(X, copy=self.copy)
-		n_samples, n_features = X.shape
+	def _fit(self, x: ArrayLike) -> np.ndarray:
+		x = as_matrix(x, copy=self.copy)
+		n_samples, n_features = x.shape
 		if n_samples < 2:
 			raise ValueError(f"PCA needs at least 2 samples, got {n_samples}")
 
 		self._check_parameters(n_samples, n_features)
 		solver = _choose_solver(self.svd_solver, self.n_components, n_samples, n_features)
-		self.mean_ = X.mean(axis=0)
+		self.mean_ = x.mean(axis=0)
 
 		if solver == "covariance_eigh":
 			# The input is left as it is, so the centered copy is also what gets projected.
-			X = X - self.mean_
-			eigenvalues, eigenvectors = np.linalg.eigh(X.T @ X / (n_samples - 1))
+			x = x - self.mean_
+			eigenvalues, eigenvectors = np.linalg.eigh(x.T @ x / (n_samples - 1))
 			rank = min(n_samples, n_features)
 
 			# Rounding can make eigenvalues of a singular covariance slightly negative.
@@ -155,19 +155,19 @@ class PCA(Estimator):
 			total = variance.sum()
 			u = None
 		elif solver == "full":
-			X -= self.mean_
-			u, singular_values, vt = np.linalg.svd(X, full_matrices=False)
+			x -= self.mean_
+			u, singular_values, vt = np.linalg.svd(x, full_matrices=False)
 			variance = singular_values**2 / (n_samples - 1)
 			spectrum = variance
 			total = variance.sum()
 		else:
 			rank = _truncated_rank(self.n_components, solver, n_samples, n_features)
-			X -= self.mean_
-			u, singular_values, vt = self._truncated_svd(X, solver, rank)
+			x -= self.mean_
+			u, singular_values, vt = self._truncated_svd(x, solver, rank)
 			variance = singular_values**2 / (n_samples - 1)
 			spectrum = None
 			# The ratios are shares of all the variance, not only of the components found.
-			total = X.var(axis=0, ddof=1).sum()
+			total = x.var(axis=0, ddof=1).sum()
 
 		# The sign of each component is arbitrary, so make its largest entry positive.
 		signs = np.sign(vt[np.arange(len(vt)), np.abs(vt).argmax(axis=1)])
@@ -177,7 +177,7 @@ class PCA(Estimator):
 		n_components = _count_components(self.n_components, variance, ratio, n_samples)
 
 		# Whitening a component with no real spread would only amplify rounding errors.
-		negligible = singular_values <= max(X.shape) * np.finfo(X.dtype).eps * singular_values[0]
+		negligible = singular_values <= max(x.shape) * np.finfo(x.dtype).eps * singular_values[0]
 
 		self.n_components_ = n_components
 		self.n_samples_ = n_samples
@@ -192,7 +192,7 @@ class PCA(Estimator):
 		self.n_features_in_ = n_features
 
 		if u is None:
-			return X @ self.components_.T
+			return x @ self.components_.T
 
 		return (u * signs)[:, :n_components] * singular_values[:n_components]
 
@@ -218,22 +218,22 @@ class PCA(Estimator):
 		return variance
 
 	def _truncated_svd(
-		self, X: np.ndarray, solver: Solver, rank: int
+		self, x: np.ndarray, solver: Solver, rank: int
 	) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 		rng = as_generator(self.random_state)
 		if solver == "arpack":
-			return partial_svd(X, rank, tol=self.tol, rng=rng)
+			return partial_svd(x, rank, tol=self.tol, rng=rng)
 
 		n_iter = self.iterated_power
 		if n_iter == "auto":
-			n_iter = 7 if rank < 0.1 * min(X.shape) else 4
+			n_iter = 7 if rank < 0.1 * min(x.shape) else 4
 
 		normalizer = self.power_iteration_normalizer
 		if normalizer == "auto":
 			normalizer = "none" if n_iter <= 2 else "LU"
 
 		return randomized_svd(
-			X, rank, n_oversamples=self.n_oversamples, n_iter=n_iter, normalizer=normalizer, rng=rng
+			x, rank, n_oversamples=self.n_oversamples, n_iter=n_iter, normalizer=normalizer, rng=rng
 		)
 
 	def _check_parameters(self, n_samples: int, n_features: int) -> None:

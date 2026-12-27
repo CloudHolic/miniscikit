@@ -42,14 +42,14 @@ class SortedSplits(CandidateSplits):
 	def _best_numeric(
 		self, rows: np.ndarray, features: np.ndarray, bounds: Bounds
 	) -> list[tuple[float, Callable[[], Split]]]:
-		values = self.X[np.ix_(rows, features)]
+		values = self.x[np.ix_(rows, features)]
 		scores, boundary = self._best_boundaries(rows, values, features, bounds)
 
 		def make(column: int) -> Split:
 			low, high, missing_go_to_left = boundary(column)
 			feature = int(features[column])
 			threshold = self.rules.threshold(low, high)
-			values = self.X[rows, feature]
+			values = self.x[rows, feature]
 			left = values <= threshold
 			left[np.isnan(values)] = missing_go_to_left
 
@@ -70,7 +70,7 @@ class SortedSplits(CandidateSplits):
 		self, rows: np.ndarray, feature: int, bounds: Bounds
 	) -> tuple[float, Callable[[], Split]]:
 		n_categories = int(self.n_categories[feature])
-		values = self.X[rows, feature]
+		values = self.x[rows, feature]
 		present = ~np.isnan(values)
 		codes = values[present].astype(np.intp)
 		members = codes[:, np.newaxis] == np.arange(n_categories)

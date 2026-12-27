@@ -25,7 +25,7 @@ class XGBClassifier(XGBBase, ProbabilityClassifier):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		*,
 		sample_weight: ArrayLike | None = None,
@@ -35,7 +35,7 @@ class XGBClassifier(XGBBase, ProbabilityClassifier):
 		base_margin_eval_set: Sequence[ArrayLike | None] | None = None,
 	) -> Self:
 		"""Fit the trees to the labels, round after round."""
-		samples = np.asarray(X)
+		samples = np.asarray(x)
 		labels = as_target_columns(y, len(samples))
 
 		if labels.shape[1] > 1:
@@ -78,7 +78,7 @@ class XGBClassifier(XGBBase, ProbabilityClassifier):
 
 	def predict(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		*,
 		output_margin: bool = False,
 		validate_features: bool = True,
@@ -86,7 +86,7 @@ class XGBClassifier(XGBBase, ProbabilityClassifier):
 		iteration_range: tuple[int, int] | None = None,
 	) -> np.ndarray:
 		"""Predicted class of each sample, its labels if several, or raw scores."""
-		margins = self._margins(X, base_margin, iteration_range)
+		margins = self._margins(x, base_margin, iteration_range)
 		if output_margin:
 			return squeezed(margins).astype(np.float32)
 
@@ -101,13 +101,13 @@ class XGBClassifier(XGBBase, ProbabilityClassifier):
 
 	def predict_proba(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		validate_features: bool = True,
 		base_margin: ArrayLike | None = None,
 		iteration_range: tuple[int, int] | None = None,
 	) -> np.ndarray:
 		"""Probability of each class, or of each label being 1 if there are several, as float32."""
-		predictions = self._objective.transform(self._margins(X, base_margin, iteration_range))
+		predictions = self._objective.transform(self._margins(x, base_margin, iteration_range))
 		if self._multiclass or predictions.shape[1] > 1:
 			return predictions.astype(np.float32)
 

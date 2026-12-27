@@ -74,19 +74,19 @@ class HistGradientBoostingClassifier(ProbabilityClassifier, HistGradientBoosting
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		sample_weight: ArrayLike | None = None,
 		*,
-		X_val: ArrayLike | None = None,
+		x_val: ArrayLike | None = None,
 		y_val: ArrayLike | None = None,
 		sample_weight_val: ArrayLike | None = None,
 	) -> Self:
 		"""Add trees round by round, fitted to the gradients of the loss so far."""
 		check_choice("loss", self.loss, ("log_loss",))
-		X = as_training_matrix(X)
-		classes, codes = as_single_labels(y, len(X))
-		weights = None if sample_weight is None else as_nonnegative_weights(sample_weight, len(X))
+		x = as_training_matrix(x)
+		classes, codes = as_single_labels(y, len(x))
+		weights = None if sample_weight is None else as_nonnegative_weights(sample_weight, len(x))
 		if self.class_weight is not None:
 			class_weights = class_sample_weights(self.class_weight, [classes], codes[:, np.newaxis])
 			weights = class_weights if weights is None else weights * class_weights
@@ -98,39 +98,39 @@ class HistGradientBoostingClassifier(ProbabilityClassifier, HistGradientBoosting
 		def as_codes(values: ArrayLike, n_samples: int) -> np.ndarray:
 			return as_known_codes(values, classes, n_samples).astype(np.float64)
 
-		given = as_validation_samples(X_val, y_val, sample_weight_val, X.shape[1], as_codes)
+		given = as_validation_samples(x_val, y_val, sample_weight_val, x.shape[1], as_codes)
 		n_classes = len(classes)
 		objective = BinaryObjective() if n_classes == 2 else MulticlassObjective(n_classes)
 		self.classes_ = classes
-		self._fit(Samples(X, codes.astype(np.float64), weights), given, objective, stratified=True)
+		self._fit(Samples(x, codes.astype(np.float64), weights), given, objective, stratified=True)
 
 		return self
 
-	def decision_function(self, X: ArrayLike) -> np.ndarray:
+	def decision_function(self, x: ArrayLike) -> np.ndarray:
 		"""Raw score of each class, or of the second class alone if there are 2."""
-		return _decisions(self._raw(X))
+		return _decisions(self._raw(x))
 
-	def staged_decision_function(self, X: ArrayLike) -> Iterator[np.ndarray]:
+	def staged_decision_function(self, x: ArrayLike) -> Iterator[np.ndarray]:
 		"""Raw scores after each round."""
-		for raw in self._staged_raw(X):
+		for raw in self._staged_raw(x):
 			yield _decisions(raw)
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Most probable class of each sample."""
-		return self._predicted(self._raw(X))
+		return self._predicted(self._raw(x))
 
-	def staged_predict(self, X: ArrayLike) -> Iterator[np.ndarray]:
+	def staged_predict(self, x: ArrayLike) -> Iterator[np.ndarray]:
 		"""Most probable classes after each round."""
-		for raw in self._staged_raw(X):
+		for raw in self._staged_raw(x):
 			yield self._predicted(raw)
 
-	def predict_proba(self, X: ArrayLike) -> np.ndarray:
+	def predict_proba(self, x: ArrayLike) -> np.ndarray:
 		"""Probability of each class."""
-		return self._probabilities(self._raw(X))
+		return self._probabilities(self._raw(x))
 
-	def staged_predict_proba(self, X: ArrayLike) -> Iterator[np.ndarray]:
+	def staged_predict_proba(self, x: ArrayLike) -> Iterator[np.ndarray]:
 		"""Probabilities of the classes after each round."""
-		for raw in self._staged_raw(X):
+		for raw in self._staged_raw(x):
 			yield self._probabilities(raw)
 
 	def _truth(self, y: np.ndarray) -> np.ndarray:

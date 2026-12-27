@@ -8,38 +8,38 @@ from minisk._optimize.minimum import Minimum
 from minisk.linear_model._averaged_gradient import averaged_gradient
 
 
-def solve_svd(X: np.ndarray, y: np.ndarray, alphas: np.ndarray) -> np.ndarray:
+def solve_svd(x: np.ndarray, y: np.ndarray, alphas: np.ndarray) -> np.ndarray:
 	"""Coefficients from the singular values, of the smallest norm if there is no penalty."""
-	u, s, vt = np.linalg.svd(X, full_matrices=False)
-	kept = s > np.finfo(X.dtype).eps * max(X.shape) * s[0]
+	u, s, vt = np.linalg.svd(x, full_matrices=False)
+	kept = s > np.finfo(x.dtype).eps * max(x.shape) * s[0]
 	u, s, vt = u[:, kept], s[kept], vt[kept]
 
 	return (y.T @ u * (s / (s**2 + alphas[:, np.newaxis]))) @ vt
 
 
-def solve_cholesky(X: np.ndarray, y: np.ndarray, alphas: np.ndarray) -> np.ndarray | None:
+def solve_cholesky(x: np.ndarray, y: np.ndarray, alphas: np.ndarray) -> np.ndarray | None:
 	"""Coefficients from the normal equations, or None if they are singular."""
-	wide = X.shape[0] < X.shape[1]
-	matrix, right = (X.T, y) if wide else (X, X.T @ y)
+	wide = x.shape[0] < x.shape[1]
+	matrix, right = (x.T, y) if wide else (x, x.T @ y)
 	gram = matrix.T @ matrix
 
 	solution = np.empty_like(right)
 	for alpha in np.unique(alphas):
-		system = gram + alpha * np.eye(len(gram), dtype=X.dtype)
+		system = gram + alpha * np.eye(len(gram), dtype=x.dtype)
 		if _is_singular(system, alpha):
 			return None
 		same = alphas == alpha
 		solution[:, same] = np.linalg.solve(system, right[:, same])
 
-	return (X.T @ solution if wide else solution).T
+	return (x.T @ solution if wide else solution).T
 
 
 def solve_conjugate_gradient(
-	X: np.ndarray, y: np.ndarray, alphas: np.ndarray, *, tol: float, max_iter: int | None
+	x: np.ndarray, y: np.ndarray, alphas: np.ndarray, *, tol: float, max_iter: int | None
 ) -> np.ndarray:
 	"""Coefficients by conjugate gradients on the normal equations."""
-	wide = X.shape[0] < X.shape[1]
-	matrix, right = (X.T, y) if wide else (X, X.T @ y)
+	wide = x.shape[0] < x.shape[1]
+	matrix, right = (x.T, y) if wide else (x, x.T @ y)
 
 	solutions = [
 		conjugate_gradient(
@@ -51,24 +51,26 @@ def solve_conjugate_gradient(
 		for alpha, b in zip(alphas, right.T, strict=True)
 	]
 
-	return np.stack(solutions) @ X if wide else np.stack(solutions)
+	return np.stack(solutions) @ x if wide else np.stack(solutions)
 
 
 def solve_lsqr(
-	X: np.ndarray, y: np.ndarray, alphas: np.ndarray, *, tol: float, max_iter: int | None
+	x: np.ndarray, y: np.ndarray, alphas: np.ndarray, *, tol: float, max_iter: int | None
 ) -> tuple[np.ndarray, np.ndarray]:
 	"""Coefficients by bidiagonalization, and the iterations of each target."""
-	limit = 2 * X.shape[1] if max_iter is None else max_iter
+	limit = 2 * x.shape[1] if max_iter is None else max_iter
 	solutions = [
-		lsqr(X, target, damp=float(np.sqrt(alpha)), tol=tol, max_iter=limit)
+		lsqr(x, target, damp=float(np.sqrt(alpha)), tol=tol, max_iter=limit)
 		for alpha, target in zip(alphas, y.T, strict=True)
 	]
 
-	return np.stack([x for x, _ in solutions]), np.array([n_iter for _, n_iter in solutions])
+	return np.stack([found for found, _ in solutions]), np.array(
+		[n_iter for _, n_iter in solutions]
+	)
 
 
 def solve_averaged_gradient(
-	X: np.ndarray,
+	x: np.ndarray,
 	y: np.ndarray,
 	alphas: np.ndarray,
 	*,
@@ -80,11 +82,11 @@ def solve_averaged_gradient(
 	"""Minimum for each target by stochastic average gradients."""
 	return [
 		averaged_gradient(
-			X,
+			x,
 			lambda i, raw, target=target: raw - target[i],
-			np.zeros(X.shape[1], X.dtype),
+			np.zeros(x.shape[1], x.dtype),
 			curvatures=1.0,
-			l2=float(alpha) / len(X),
+			l2=float(alpha) / len(x),
 			unbiased=unbiased,
 			tol=tol,
 			max_iter=1000 if max_iter is None else max_iter,
@@ -95,14 +97,16 @@ def solve_averaged_gradient(
 
 
 def solve_nonnegative(
-	X: np.ndarray, y: np.ndarray, alphas: np.ndarray, *, tol: float, max_iter: int | None
+	x: np.ndarray, y: np.ndarray, alphas: np.ndarray, *, tol: float, max_iter: int | None
 ) -> list[Minimum]:
 	"""Minimum for each target over coefficients that are not negative."""
 	return [
 		minimize_lbfgsb(
-			lambda x, alpha=alpha, target=target: _value_and_gradient(X, target, alpha, x),
-			np.zeros(X.shape[1]),
-			lower=np.zeros(X.shape[1]),
+			lambda coefficients, alpha=alpha, target=target: _value_and_gradient(
+				x, target, alpha, coefficients
+			),
+			np.zeros(x.shape[1]),
+			lower=np.zeros(x.shape[1]),
 			max_iter=15000 if max_iter is None else max_iter,
 			gradient_tol=tol,
 			value_tol=tol,
@@ -112,11 +116,13 @@ def solve_nonnegative(
 
 
 def _value_and_gradient(
-	X: np.ndarray, y: np.ndarray, alpha: float, x: np.ndarray
+	x: np.ndarray, y: np.ndarray, alpha: float, coefficients: np.ndarray
 ) -> tuple[float, np.ndarray]:
-	residual = X @ x - y
+	residual = x @ coefficients - y
 
-	return float(residual @ residual + alpha * x @ x) / 2, X.T @ residual + alpha * x
+	value = float(residual @ residual + alpha * coefficients @ coefficients) / 2
+
+	return value, x.T @ residual + alpha * coefficients
 
 
 def _is_singular(system: np.ndarray, alpha: float) -> bool:

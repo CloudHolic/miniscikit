@@ -17,7 +17,7 @@ def constant_leaves(constants: np.ndarray) -> LinearLeaves:
 
 def fitted_leaves(
 	tree: Tree,
-	X: np.ndarray,
+	x: np.ndarray,
 	linear_inputs: np.ndarray,
 	rows: np.ndarray,
 	gradients: np.ndarray,
@@ -31,7 +31,7 @@ def fitted_leaves(
 ) -> LinearLeaves:
 	"""Linear model in each leaf of ``tree`` fitted to the expansion of the loss on ``rows``."""
 	fitted = constant_leaves(constants)
-	leaves = tree.apply(X[rows])
+	leaves = tree.apply(x[rows])
 
 	for leaf, used in _path_features(tree, numeric).items():
 		members = rows[leaves == leaf]

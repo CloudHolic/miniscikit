@@ -10,7 +10,7 @@ from minisk.metrics.pairwise import euclidean_distances
 
 
 def kmeans_plusplus(
-	X: ArrayLike,
+	x: ArrayLike,
 	n_clusters: int,
 	*,
 	sample_weight: ArrayLike | None = None,
@@ -19,31 +19,31 @@ def kmeans_plusplus(
 	n_local_trials: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
 	"""Spread-out samples to start k-means from, with their indices."""
-	X = as_matrix(X)
-	weights = as_nonnegative_weights(sample_weight, len(X))
+	x = as_matrix(x)
+	weights = as_nonnegative_weights(sample_weight, len(x))
 	check_counts(n_clusters=n_clusters)
 
 	if n_local_trials is not None:
 		check_counts(n_local_trials=n_local_trials)
-	check_enough_samples(len(X), n_clusters=n_clusters)
+	check_enough_samples(len(x), n_clusters=n_clusters)
 
-	norms = squared_norms(X) if x_squared_norms is None else as_vector(x_squared_norms, len(X))
+	norms = squared_norms(x) if x_squared_norms is None else as_vector(x_squared_norms, len(x))
 
 	rng = as_generator(random_state)
-	indices = choose_indices(X, weights, n_clusters, rng, norms, n_local_trials)
+	indices = choose_indices(x, weights, n_clusters, rng, norms, n_local_trials)
 
-	return X[indices], indices
+	return x[indices], indices
 
 
-def squared_norms(X: np.ndarray) -> np.ndarray:
+def squared_norms(x: np.ndarray) -> np.ndarray:
 	"""Squared norm of each sample, in float64 even for float32 samples."""
-	X = X.astype(np.float64, copy=False)
+	x = x.astype(np.float64, copy=False)
 
-	return np.einsum("ij,ij->i", X, X)
+	return np.einsum("ij,ij->i", x, x)
 
 
 def choose_indices(
-	X: np.ndarray,
+	x: np.ndarray,
 	weights: np.ndarray,
 	n_clusters: int,
 	rng: np.random.Generator,
@@ -54,9 +54,9 @@ def choose_indices(
 	if n_trials is None:
 		n_trials = 2 + int(np.log(n_clusters))
 
-	chosen = [rng.choice(len(X), p=weights / weights.sum())]
+	chosen = [rng.choice(len(x), p=weights / weights.sum())]
 	closest = euclidean_distances(
-		X, X[chosen], X_norm_squared=norms, Y_norm_squared=norms[chosen], squared=True
+		x, x[chosen], x_norm_squared=norms, y_norm_squared=norms[chosen], squared=True
 	)[:, 0]
 
 	for _ in range(1, n_clusters):
@@ -64,10 +64,10 @@ def choose_indices(
 		total = potential.sum()
 		# Once every sample lies on a center, no sample is better than another.
 		chances = potential / total if total > 0 else weights / weights.sum()
-		candidates = rng.choice(len(X), n_trials, p=chances)
+		candidates = rng.choice(len(x), n_trials, p=chances)
 
 		distances = euclidean_distances(
-			X[candidates], X, X_norm_squared=norms[candidates], Y_norm_squared=norms, squared=True
+			x[candidates], x, x_norm_squared=norms[candidates], y_norm_squared=norms, squared=True
 		)
 		reach = np.minimum(closest, distances)
 		best = (reach @ weights).argmin()

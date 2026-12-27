@@ -116,7 +116,7 @@ class CatBoostRanker(CatBoostBase):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike | None = None,
 		group_id: ArrayLike | None = None,
 		cat_features: list[int] | np.ndarray | None = None,
@@ -143,25 +143,25 @@ class CatBoostRanker(CatBoostBase):
 			group_id, group_weight, eval_group_id, pairs, pairs_weight, subgroup_id
 		)
 
-		return self._fit(X, y, cat_features, sample_weight, baseline, eval_set, settings, grouping)
+		return self._fit(x, y, cat_features, sample_weight, baseline, eval_set, settings, grouping)
 
-	def predict(self, X: ArrayLike, ntree_start: int = 0, ntree_end: int = 0) -> np.ndarray:
+	def predict(self, x: ArrayLike, ntree_start: int = 0, ntree_end: int = 0) -> np.ndarray:
 		"""Raw scores of the trees in ``[ntree_start, ntree_end)``, by which samples are ranked."""
-		return self._predict(X, "RawFormulaVal", ntree_start, ntree_end)
+		return self._predict(x, "RawFormulaVal", ntree_start, ntree_end)
 
 	def staged_predict(
-		self, X: ArrayLike, ntree_start: int = 0, ntree_end: int = 0, eval_period: int = 1
+		self, x: ArrayLike, ntree_start: int = 0, ntree_end: int = 0, eval_period: int = 1
 	) -> Iterator[np.ndarray]:
 		"""Raw scores of the trees from ``ntree_start`` on, after every ``eval_period`` more."""
-		return self._staged(X, "RawFormulaVal", ntree_start, ntree_end, eval_period)
+		return self._staged(x, "RawFormulaVal", ntree_start, ntree_end, eval_period)
 
 	def score(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike | None = None,
 		group_id: ArrayLike | None = None,
 		top: int | None = None,
-		type: str | None = None,
+		gain_type: str | None = None,
 		denominator: str | None = None,
 		group_weight: ArrayLike | None = None,
 	) -> float:
@@ -175,12 +175,12 @@ class CatBoostRanker(CatBoostBase):
 
 		given = {
 			"top": None if top is None else str(as_integer("top", top)),
-			"type": type,
+			"type": gain_type,
 			"denominator": denominator,
 		}
 		metric = ranking_metric_for(Description("NDCG", {}).with_options(**given))
 		fitted = self._checked()
-		samples, _ = fitted.new_samples(X)
+		samples, _ = fitted.new_samples(x)
 		targets = as_targets(y, len(samples))
 		check_single_target(targets)
 		grouped = group_data(GroupArguments(group_id, group_weight), len(samples))
@@ -191,7 +191,7 @@ class CatBoostRanker(CatBoostBase):
 	def get_feature_importance(
 		self,
 		data: Data | None = None,
-		type: EFstrType | str = EFstrType.FeatureImportance,
+		importance_type: EFstrType | str = EFstrType.FeatureImportance,
 		*,
 		group_id: ArrayLike | None = None,
 		group_weight: ArrayLike | None = None,
@@ -222,7 +222,7 @@ class CatBoostRanker(CatBoostBase):
 			grouping=GroupArguments(group_id, group_weight),
 		)
 
-		return feature_importance(self._checked(), type, arguments)
+		return feature_importance(self._checked(), importance_type, arguments)
 
 	def _labels(
 		self,

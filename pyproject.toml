@@ -39,20 +39,3 @@ select = [
 	"SIM",
 	"UP",
 ]
-
-[tool.ruff.lint.pep8-naming]
-extend-ignore-names = [
-	"C",
-	"X",
-	"Y",
-	"Xy",
-	"copy_X",
-	"eval_X",
-	"return_X_y",
-	"X_norm_squared",
-	"Y_norm_squared",
-	"X_val",
-]
-
-[tool.ruff.lint.flake8-builtins]
-ignorelist = ["type"]

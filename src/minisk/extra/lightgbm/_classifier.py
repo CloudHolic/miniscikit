@@ -63,7 +63,7 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		sample_weight: ArrayLike | None = None,
 		init_score: ArrayLike | None = None,
@@ -75,20 +75,20 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 		eval_metric: EvalMetric = None,
 		feature_name: FeatureName = "auto",
 		categorical_feature: CategoricalFeature = "auto",
-		eval_X: EvalArrays = None,
+		eval_x: EvalArrays = None,
 		eval_y: EvalArrays = None,
 	) -> Self:
 		"""Fit the trees to the labels, round after round."""
-		n_samples = len(as_samples(X, type(self).__name__, fitting=True))
+		n_samples = len(as_samples(x, type(self).__name__, fitting=True))
 		classes, codes = as_classes(y, n_samples)
 		weights = as_weights(sample_weight, n_samples)
 		if self.class_weight is not None:
 			weights = _class_weighted(weights, self.class_weight, classes, codes)
 
 		eval_sets = evaluation_sets(
-			eval_X,
+			eval_x,
 			eval_y,
-			(X, y, weights, init_score),
+			(x, y, weights, init_score),
 			type(self).__name__,
 			lambda labels, n_labels: as_known_classes(labels, n_labels, classes),
 			names=eval_names,
@@ -106,7 +106,7 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 		]
 
 		self._fit(
-			X,
+			x,
 			codes.astype(np.float64),
 			weights,
 			classifier=True,
@@ -123,7 +123,7 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 
 	def predict(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		raw_score: bool = False,
 		start_iteration: int = 0,
 		num_iteration: int | None = None,
@@ -134,7 +134,7 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 	) -> np.ndarray:
 		"""Predicted class of each sample, or raw scores, leaves or contributions."""
 		found, kind = self._predicted(
-			X,
+			x,
 			start_iteration,
 			num_iteration,
 			pred_leaf=pred_leaf,
@@ -150,7 +150,7 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 
 	def predict_proba(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		raw_score: bool = False,
 		start_iteration: int = 0,
 		num_iteration: int | None = None,
@@ -161,7 +161,7 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 	) -> np.ndarray:
 		"""Probability of each class, or raw scores, leaves or contributions."""
 		found, kind = self._predicted(
-			X,
+			x,
 			start_iteration,
 			num_iteration,
 			pred_leaf=pred_leaf,
@@ -177,7 +177,7 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 
 	def decision_function(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		*,
 		start_iteration: int = 0,
 		num_iteration: int | None = None,
@@ -186,7 +186,7 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 	) -> np.ndarray:
 		"""Raw score of each sample, one column per class if there are more than two."""
 		found, _ = self._predicted(
-			X, start_iteration, num_iteration, pred_leaf=False, pred_contrib=False, kwargs=kwargs
+			x, start_iteration, num_iteration, pred_leaf=False, pred_contrib=False, kwargs=kwargs
 		)
 
 		return squeezed(found)

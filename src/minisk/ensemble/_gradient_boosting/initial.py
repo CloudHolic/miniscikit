@@ -44,7 +44,7 @@ class ConstantRegressor(Regressor):
 	def __init__(self, quantile: float | None = None) -> None:
 		self.quantile = quantile
 
-	def fit(self, X: np.ndarray, y: np.ndarray, sample_weight: np.ndarray | None = None) -> Self:
+	def fit(self, x: np.ndarray, y: np.ndarray, sample_weight: np.ndarray | None = None) -> Self:
 		"""Find the constant that fits the targets."""
 		if self.quantile is None:
 			self.constant_ = float(np.average(y, weights=sample_weight))
@@ -52,13 +52,13 @@ class ConstantRegressor(Regressor):
 			self.constant_ = float(np.quantile(y, self.quantile))
 		else:
 			self.constant_ = lower_quantile(y, self.quantile, sample_weight)
-		self.n_features_in_ = X.shape[1]
+		self.n_features_in_ = x.shape[1]
 
 		return self
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""The constant for each sample."""
-		return np.full(len(self._as_new_samples(X)), self.constant_)
+		return np.full(len(self._as_new_samples(x)), self.constant_)
 
 
 class PriorClassifier(ProbabilityClassifier):
@@ -66,27 +66,27 @@ class PriorClassifier(ProbabilityClassifier):
 
 	class_prior_: np.ndarray
 
-	def fit(self, X: np.ndarray, y: np.ndarray, sample_weight: np.ndarray | None = None) -> Self:
+	def fit(self, x: np.ndarray, y: np.ndarray, sample_weight: np.ndarray | None = None) -> Self:
 		"""Find the proportions of the classes."""
 		self.classes_, codes = np.unique(y, return_inverse=True)
 		counts = np.bincount(codes, sample_weight)
 		self.class_prior_ = counts / counts.sum()
-		self.n_features_in_ = X.shape[1]
+		self.n_features_in_ = x.shape[1]
 
 		return self
 
-	def predict_proba(self, X: ArrayLike) -> np.ndarray:
+	def predict_proba(self, x: ArrayLike) -> np.ndarray:
 		"""Proportions of the classes for each sample."""
-		return np.tile(self.class_prior_, (len(self._as_new_samples(X)), 1))
+		return np.tile(self.class_prior_, (len(self._as_new_samples(x)), 1))
 
 
 def fit_initial(
-	init: InitialEstimator, X: np.ndarray, y: np.ndarray, sample_weight: np.ndarray | None
+	init: InitialEstimator, x: np.ndarray, y: np.ndarray, sample_weight: np.ndarray | None
 ) -> None:
 	"""Fit the estimator, passing on the weights only if there are any."""
 	if sample_weight is None:
-		init.fit(X, y)
+		init.fit(x, y)
 	elif "sample_weight" in inspect.signature(init.fit).parameters:
-		init.fit(X, y, sample_weight=sample_weight)
+		init.fit(x, y, sample_weight=sample_weight)
 	else:
 		raise ValueError(f"The initial estimator {init!r} does not support sample weights")

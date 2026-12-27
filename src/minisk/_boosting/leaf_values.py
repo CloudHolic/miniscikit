@@ -10,13 +10,13 @@ from minisk._trees.structure import Tree, preorder
 
 def renew_leaves(
 	tree: Tree,
-	X: np.ndarray,
+	x: np.ndarray,
 	rows: np.ndarray,
 	value: Callable[[np.ndarray], float],
 	directions: np.ndarray | None = None,
 ) -> Tree:
 	"""Copy of ``tree`` whose leaves take the ``value`` of the ``rows`` that reach them."""
-	leaves = tree.apply(X[rows])
+	leaves = tree.apply(x[rows])
 	values = tree.value.copy()
 	for leaf in np.unique(leaves).tolist():
 		values[leaf] = value(rows[leaves == leaf])

@@ -146,17 +146,17 @@ def _check_symmetric(model: TrainedModel) -> None:
 
 
 def _tree_steps(
-	tree: Tree, X: np.ndarray, covers: np.ndarray, players: np.ndarray, n_players: int
+	tree: Tree, x: np.ndarray, covers: np.ndarray, players: np.ndarray, n_players: int
 ) -> np.ndarray:
 	"""Changes of the expected value on the way to the leaf, given to the players that ask."""
 	means = expected_values(tree, covers)
-	found = np.zeros((len(X), means.shape[1], n_players + 1))
+	found = np.zeros((len(x), means.shape[1], n_players + 1))
 	found[:, :, -1] = means[0]
-	nodes, rows = np.zeros(len(X), dtype=np.int64), np.arange(len(X))
+	nodes, rows = np.zeros(len(x), dtype=np.int64), np.arange(len(x))
 
 	while len(rows := rows[tree.children_left[nodes[rows]] != -1]):
 		at = nodes[rows]
-		left = goes_left(tree, X[rows, tree.feature[at]], at)
+		left = goes_left(tree, x[rows, tree.feature[at]], at)
 		nodes[rows] = np.where(left, tree.children_left[at], tree.children_right[at])
 		found[rows, :, players[tree.feature[at]]] += means[nodes[rows]] - means[at]
 

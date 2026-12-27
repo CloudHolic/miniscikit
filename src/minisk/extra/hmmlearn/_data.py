@@ -13,7 +13,7 @@ def sequences_of(lengths: ArrayLike | None, n_samples: int) -> list[slice]:
 
 	sizes = as_whole_numbers("lengths", lengths, low=1).astype(np.int64)
 	if sizes.sum() != n_samples:
-		raise ValueError(f"lengths add up to {sizes.sum()}, but X has {n_samples} samples")
+		raise ValueError(f"lengths add up to {sizes.sum()}, but x has {n_samples} samples")
 	ends = np.cumsum(sizes)
 
 	return [slice(end - size, end) for size, end in zip(sizes.tolist(), ends.tolist(), strict=True)]

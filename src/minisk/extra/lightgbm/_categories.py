@@ -8,10 +8,10 @@ MAX_CATEGORY = 2**31 - 1
 KEPT_SHARE = 0.99
 
 
-def check_categories(X: np.ndarray, categorical: np.ndarray) -> None:
+def check_categories(x: np.ndarray, categorical: np.ndarray) -> None:
 	"""Raise an error for a category too large for int32, and warn about negative ones."""
 	for feature in np.flatnonzero(categorical).tolist():
-		values = np.trunc(X[:, feature])
+		values = np.trunc(x[:, feature])
 		if (values >= MAX_CATEGORY).any():
 			raise ValueError(
 				f"Categorical feature {feature} must have values less than {MAX_CATEGORY}, "

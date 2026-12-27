@@ -58,7 +58,7 @@ class CandidateSplits:
 
 	def __init__(
 		self,
-		X: np.ndarray,
+		x: np.ndarray,
 		measure: Measure,
 		rules: SplitRules,
 		min_samples_leaf: int,
@@ -66,14 +66,14 @@ class CandidateSplits:
 		n_categories: np.ndarray,
 		directions: np.ndarray,
 	) -> None:
-		self.X = X
+		self.x = x
 		self.measure = measure
 		self.rules = rules
 		self.min_samples_leaf = min_samples_leaf
 		self.min_weight_leaf = min_weight_leaf
 		self.n_categories = n_categories
 		self.directions = directions
-		self.gap = X.dtype.type(rules.min_gap)
+		self.gap = x.dtype.type(rules.min_gap)
 
 	def root(self) -> Bounds:
 		"""Condition of the root."""
@@ -85,7 +85,7 @@ class CandidateSplits:
 
 	def varying(self, rows: np.ndarray) -> np.ndarray:
 		"""Whether each feature takes more than one value in ``rows``, NaN included."""
-		values = self.X[rows]
+		values = self.x[rows]
 		low, high = np.fmin.reduce(values, axis=0), np.fmax.reduce(values, axis=0)
 		missing = np.isnan(values).any(axis=0)
 

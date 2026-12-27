@@ -69,15 +69,15 @@ class GradientBoostingClassifier(LogProbabilityClassifier, GradientBoosting):
 
 	def fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		y: ArrayLike,
 		sample_weight: ArrayLike | None = None,
 		monitor: Monitor | None = None,
 	) -> Self:
 		"""Add trees round by round, fitted to the negative gradients of the loss so far."""
-		X = as_matrix(X)
-		classes, codes = as_single_labels(y, len(X))
-		weights = as_nonnegative_weights(sample_weight, len(X))
+		x = as_matrix(x)
+		classes, codes = as_single_labels(y, len(x))
+		weights = as_nonnegative_weights(sample_weight, len(x))
 		if len(np.unique(codes[weights > 0])) < 2:
 			raise ValueError("At least 2 classes must have samples with a positive weight")
 		if self._continues() and not np.array_equal(classes, self.classes_):
@@ -85,36 +85,36 @@ class GradientBoostingClassifier(LogProbabilityClassifier, GradientBoosting):
 
 		objective = self._as_objective(len(classes))
 		self.classes_, self.n_classes_ = classes, len(classes)
-		self._fit(X, codes.astype(np.float64), sample_weight, monitor, objective, stratified=True)
+		self._fit(x, codes.astype(np.float64), sample_weight, monitor, objective, stratified=True)
 
 		return self
 
-	def decision_function(self, X: ArrayLike) -> np.ndarray:
+	def decision_function(self, x: ArrayLike) -> np.ndarray:
 		"""Raw score of each class, or of the second class alone if there are 2."""
-		raw = self._raw(X)
+		raw = self._raw(x)
 
 		return raw[:, 0] if raw.shape[1] == 1 else raw
 
-	def staged_decision_function(self, X: ArrayLike) -> Iterator[np.ndarray]:
+	def staged_decision_function(self, x: ArrayLike) -> Iterator[np.ndarray]:
 		"""Raw scores after each round, with one column if there are 2 classes."""
-		yield from self._staged_raw(X)
+		yield from self._staged_raw(x)
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""Most probable class of each sample."""
-		return self._labels(self._raw(X))
+		return self._labels(self._raw(x))
 
-	def staged_predict(self, X: ArrayLike) -> Iterator[np.ndarray]:
+	def staged_predict(self, x: ArrayLike) -> Iterator[np.ndarray]:
 		"""Most probable classes after each round."""
-		for raw in self._staged_raw(X):
+		for raw in self._staged_raw(x):
 			yield self._labels(raw)
 
-	def predict_proba(self, X: ArrayLike) -> np.ndarray:
+	def predict_proba(self, x: ArrayLike) -> np.ndarray:
 		"""Probability of each class."""
-		return self._probabilities(self._raw(X))
+		return self._probabilities(self._raw(x))
 
-	def staged_predict_proba(self, X: ArrayLike) -> Iterator[np.ndarray]:
+	def staged_predict_proba(self, x: ArrayLike) -> Iterator[np.ndarray]:
 		"""Probabilities of the classes after each round."""
-		for raw in self._staged_raw(X):
+		for raw in self._staged_raw(x):
 			yield self._probabilities(raw)
 
 	def _labels(self, raw: np.ndarray) -> np.ndarray:

@@ -42,11 +42,11 @@ class OneClassSVM(KernelMachine):
 		self.nu = nu
 
 	def fit(
-		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> Self:
 		"""Find the support vectors, which are the samples outside or at the boundary."""
 		nu = as_real("nu", self.nu, low=0, high=1, open_low=True)
-		training = self._as_training(X)
+		training = self._as_training(x)
 		weights = as_nonnegative_weights(sample_weight, len(training.samples), allow_scalar=True)
 
 		rows = np.flatnonzero(weights)
@@ -56,19 +56,19 @@ class OneClassSVM(KernelMachine):
 		return self
 
 	def fit_predict(
-		self, X: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
+		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> np.ndarray:
 		"""Fit to the samples and return 1 for those inside the boundary, -1 for the others."""
-		return self.fit(X, y, sample_weight).predict(X)
+		return self.fit(x, y, sample_weight).predict(x)
 
-	def decision_function(self, X: ArrayLike) -> np.ndarray:
+	def decision_function(self, x: ArrayLike) -> np.ndarray:
 		"""Signed distance to the boundary, positive inside."""
-		return self._decisions(X)[:, 0]
+		return self._decisions(x)[:, 0]
 
-	def score_samples(self, X: ArrayLike) -> np.ndarray:
+	def score_samples(self, x: ArrayLike) -> np.ndarray:
 		"""Distance to the boundary before the offset is subtracted."""
-		return self.decision_function(X) + self.offset_
+		return self.decision_function(x) + self.offset_
 
-	def predict(self, X: ArrayLike) -> np.ndarray:
+	def predict(self, x: ArrayLike) -> np.ndarray:
 		"""1 for the samples inside the boundary, -1 for the others."""
-		return np.where(self.decision_function(X) > 0, 1, -1)
+		return np.where(self.decision_function(x) > 0, 1, -1)

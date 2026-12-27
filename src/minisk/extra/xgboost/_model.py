@@ -175,9 +175,9 @@ class XGBBase(Estimator):
 
 		return self
 
-	def apply(self, X: ArrayLike, iteration_range: tuple[int, int] | None = None) -> np.ndarray:
+	def apply(self, x: ArrayLike, iteration_range: tuple[int, int] | None = None) -> np.ndarray:
 		"""Leaf that each sample reaches in each tree, as float32."""
-		samples = self._as_new_samples32(X)
+		samples = self._as_new_samples32(x)
 		start, stop = self._iteration_range(iteration_range)
 		if start != 0:
 			raise ValueError("Predict leaf supports only iteration end: [0, n_iteration)")
@@ -219,7 +219,7 @@ class XGBBase(Estimator):
 
 	def _fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		targets: np.ndarray,
 		*,
 		kind: str,
@@ -230,10 +230,10 @@ class XGBBase(Estimator):
 		query: QueryGroups | None = None,
 	) -> None:
 		params = resolve({name: getattr(self, name) for name in _parameter_names()}, self.kwargs)
-		samples = as_samples(X, params.missing, fitting=True)
+		samples = as_samples(x, params.missing, fitting=True)
 		n_samples, n_features = samples.shape
 		if len(targets) != n_samples:
-			raise ValueError(f"y has {len(targets)} rows, but X has {n_samples}")
+			raise ValueError(f"y has {len(targets)} rows, but x has {n_samples}")
 
 		categorical = categorical_features(params.feature_types, n_features)
 		if categorical.any():
@@ -371,9 +371,9 @@ class XGBBase(Estimator):
 		if not hasattr(self, "_ensemble"):
 			raise NotFittedError("need to call fit or load_model beforehand")
 
-	def _as_new_samples32(self, X: ArrayLike) -> np.ndarray:
+	def _as_new_samples32(self, x: ArrayLike) -> np.ndarray:
 		self._check_fitted()
-		samples = as_samples(X, self._params.missing, fitting=False)
+		samples = as_samples(x, self._params.missing, fitting=False)
 		if samples.shape[1] != self.n_features_in_:
 			raise ValueError(
 				f"Feature shape mismatch, expected: {self.n_features_in_}, got: {samples.shape[1]}"
@@ -403,12 +403,12 @@ class XGBBase(Estimator):
 
 	def _margins(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		base_margin: ArrayLike | None,
 		iteration_range: tuple[int, int] | None,
 	) -> np.ndarray:
 		"""Raw scores of the samples, one column per output."""
-		samples = self._as_new_samples32(X)
+		samples = self._as_new_samples32(x)
 		start, stop = self._iteration_range(iteration_range)
 		scores = self._ensemble.raw(samples, start, stop)
 		margins = as_margins(base_margin, len(samples), scores.shape[1])

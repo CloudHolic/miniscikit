@@ -226,7 +226,7 @@ class LGBMBase(Estimator):
 
 	def predict(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		raw_score: bool = False,
 		start_iteration: int = 0,
 		num_iteration: int | None = None,
@@ -237,7 +237,7 @@ class LGBMBase(Estimator):
 	) -> np.ndarray:
 		"""Predictions, or raw scores, leaves or contributions as the flags ask."""
 		found, kind = self._predicted(
-			X,
+			x,
 			start_iteration,
 			num_iteration,
 			pred_leaf=pred_leaf,
@@ -251,7 +251,7 @@ class LGBMBase(Estimator):
 
 	def _fit(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		labels: np.ndarray,
 		weights: np.ndarray | None,
 		*,
@@ -269,7 +269,7 @@ class LGBMBase(Estimator):
 		params = resolve(values | {"eval_at": eval_at}, self.kwargs)
 		prediction_options(self.kwargs)
 		check_choice("importance_type", self.importance_type, IMPORTANCE_TYPES)
-		samples = as_samples(X, type(self).__name__, fitting=True)
+		samples = as_samples(x, type(self).__name__, fitting=True)
 		n_samples, n_features = samples.shape
 		names, named = feature_names(feature_name, n_features)
 
@@ -384,15 +384,15 @@ class LGBMBase(Estimator):
 
 		return self
 
-	def _prepared(self, X: ArrayLike) -> np.ndarray:
+	def _prepared(self, x: ArrayLike) -> np.ndarray:
 		if not hasattr(self, "_ensemble"):
 			raise NotFittedError("Estimator not fitted, call fit before exploiting the model.")
 
-		samples = as_samples(X, type(self).__name__, fitting=False)
+		samples = as_samples(x, type(self).__name__, fitting=False)
 		self._check_width(samples, self._n_features)
 		if self._named:
 			warnings.warn(
-				f"X does not have valid feature names, but {type(self).__name__} was fitted with "
+				f"x does not have valid feature names, but {type(self).__name__} was fitted with "
 				"feature names",
 				UserWarning,
 				stacklevel=4,
@@ -403,7 +403,7 @@ class LGBMBase(Estimator):
 	def _check_width(self, samples: np.ndarray, n_features: int) -> None:
 		if samples.shape[1] != n_features:
 			raise ValueError(
-				f"X has {samples.shape[1]} features, but {type(self).__name__} is expecting "
+				f"x has {samples.shape[1]} features, but {type(self).__name__} is expecting "
 				f"{n_features} features as input."
 			)
 
@@ -417,7 +417,7 @@ class LGBMBase(Estimator):
 
 	def _predicted(
 		self,
-		X: ArrayLike,
+		x: ArrayLike,
 		start_iteration: int,
 		num_iteration: int | None,
 		*,
@@ -431,7 +431,7 @@ class LGBMBase(Estimator):
 		if pred_leaf and pred_contrib:
 			raise ValueError("pred_leaf and pred_contrib cannot be used together")
 
-		samples = self._prepared(X)
+		samples = self._prepared(x)
 		rounds = self._rounds(start_iteration, num_iteration)
 		# A random forest averages its trees.
 		averaged = self._params.boosting == "rf"
