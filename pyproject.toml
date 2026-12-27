@@ -42,6 +42,7 @@ select = [
 
 [tool.ruff.lint.pep8-naming]
 extend-ignore-names = [
+	"C",
 	"X",
 	"Y",
 	"Xy",

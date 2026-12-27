@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.class_weights import OutputClassWeight, class_sample_weights
-from minisk._core.estimator import Classifier
+from minisk._core.estimator import ProbabilityClassifier
 from minisk.exceptions import NotFittedError
 from minisk.extra.lightgbm._data import (
 	CategoricalFeature,
@@ -36,7 +36,7 @@ RAW_SCORES_WARNING = (
 )
 
 
-class LGBMClassifier(LGBMBase, Classifier):
+class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 	"""LightGBM classifier."""
 
 	_classes: np.ndarray

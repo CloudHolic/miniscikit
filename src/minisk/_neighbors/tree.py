@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 import numpy as np
 
-from minisk._distances.blocks import MAX_VALUES, row_blocks
+from minisk._core.blocks import MAX_VALUES, row_blocks
 from minisk._distances.metric import Metric
 from minisk._neighbors.bounds import Bounds
 from minisk._neighbors.nodes import Nodes

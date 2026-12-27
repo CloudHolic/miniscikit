@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._boosting.quantiles import lower_quantile
-from minisk._core.estimator import Classifier, Regressor
+from minisk._core.estimator import ProbabilityClassifier, Regressor
 
 
 @runtime_checkable
@@ -61,7 +61,7 @@ class ConstantRegressor(Regressor):
 		return np.full(len(self._as_new_samples(X)), self.constant_)
 
 
-class PriorClassifier(Classifier):
+class PriorClassifier(ProbabilityClassifier):
 	"""Predicts the proportions of the classes for every sample."""
 
 	class_prior_: np.ndarray

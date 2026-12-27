@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 import numpy as np
 
-from minisk._distances.blocks import row_blocks
+from minisk._core.blocks import row_blocks
 from minisk._distances.metric import Metric
 
 

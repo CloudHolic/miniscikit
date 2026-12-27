@@ -159,17 +159,20 @@ def as_real(
 	high: float | None = None,
 	open_low: bool = False,
 	open_high: bool = False,
+	allow_infinity: bool = False,
 ) -> float:
-	"""``value`` as a finite number in the range, whose ends are included unless open."""
+	"""``value`` as a number in the range, whose ends are included unless open."""
 	if isinstance(value, bool) or not isinstance(value, int | float | np.integer | np.floating):
 		raise ValueError(f"{name} must be a real number, got {value!r}")
 
 	number = float(value)
 	below = low is not None and (number <= low if open_low else number < low)
 	above = high is not None and (number >= high if open_high else number > high)
-	if not np.isfinite(number) or below or above:
+	refused = np.isnan(number) if allow_infinity else not np.isfinite(number)
+	if refused or below or above:
 		condition = _range(low, high, open_low=open_low, open_high=open_high)
-		expected = f"a finite number {condition}" if condition else "a finite number"
+		kind = "a number" if allow_infinity else "a finite number"
+		expected = f"{kind} {condition}" if condition else kind
 		raise ValueError(f"{name} must be {expected}, got {value!r}")
 
 	return number

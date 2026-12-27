@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.class_weights import class_sample_weights
-from minisk._core.estimator import Classifier
+from minisk._core.estimator import ProbabilityClassifier
 from minisk._core.inputs import as_nonnegative_weights
 from minisk._core.labels import as_known_codes, as_single_labels
 from minisk._core.parameters import check_choice
@@ -22,7 +22,7 @@ from minisk.ensemble._hist_gradient_boosting.model import HistGradientBoosting, 
 from minisk.ensemble._hist_gradient_boosting.objectives import BinaryObjective, MulticlassObjective
 
 
-class HistGradientBoostingClassifier(Classifier, HistGradientBoosting):
+class HistGradientBoostingClassifier(ProbabilityClassifier, HistGradientBoosting):
 	"""Gradient Boosting Classifier that splits on bins."""
 
 	_default_scoring = "accuracy"

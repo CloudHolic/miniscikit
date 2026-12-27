@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from minisk._distances.blocks import row_blocks
+from minisk._core.blocks import row_blocks
 
 
 class Metric(ABC):

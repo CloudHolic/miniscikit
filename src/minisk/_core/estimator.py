@@ -79,6 +79,20 @@ class Classifier(Estimator):
 
 	classes_: np.ndarray | list[np.ndarray]
 
+	def predict(self, X: ArrayLike) -> np.ndarray:
+		"""Class of each sample, with one column per output if there are several."""
+		raise NotImplementedError
+
+	def score(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+		"""Weighted fraction of samples whose labels are all predicted correctly."""
+		correct = matches(as_labels(y), self.predict(X))
+
+		return float(np.average(correct, weights=as_weights(sample_weight, len(correct))))
+
+
+class ProbabilityClassifier(Classifier):
+	"""A classifier that predicts the most probable class."""
+
 	def predict_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:
 		"""Probability of each class, as one array per output if there are several."""
 		raise NotImplementedError
@@ -92,14 +106,8 @@ class Classifier(Estimator):
 
 		return classes[np.asarray(probabilities).argmax(axis=1)]
 
-	def score(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
-		"""Weighted fraction of samples whose labels are all predicted correctly."""
-		correct = matches(as_labels(y), self.predict(X))
 
-		return float(np.average(correct, weights=as_weights(sample_weight, len(correct))))
-
-
-class LogProbabilityClassifier(Classifier):
+class LogProbabilityClassifier(ProbabilityClassifier):
 	"""A classifier that also gives the logarithm of its class probabilities."""
 
 	def predict_log_proba(self, X: ArrayLike) -> np.ndarray | list[np.ndarray]:

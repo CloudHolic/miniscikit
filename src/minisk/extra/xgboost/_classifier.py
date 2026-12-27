@@ -6,7 +6,7 @@ from typing import Any, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk._core.estimator import Classifier
+from minisk._core.estimator import ProbabilityClassifier
 from minisk.extra.xgboost._data import as_target_columns, squeezed
 from minisk.extra.xgboost._evaluation import EvalSet, paired_eval_sets
 from minisk.extra.xgboost._model import XGBBase
@@ -15,7 +15,7 @@ from minisk.extra.xgboost._objectives import Objective
 SOFTMAX = ("multi:softmax", "multi:softprob")
 
 
-class XGBClassifier(XGBBase, Classifier):
+class XGBClassifier(XGBBase, ProbabilityClassifier):
 	"""XGBoost Classifier."""
 
 	n_classes_: int
