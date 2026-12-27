@@ -1,4 +1,3 @@
-
 """Hidden Markov model with Gaussian emissions."""
 
 import math
