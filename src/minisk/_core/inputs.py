@@ -99,10 +99,14 @@ def as_feature_names(input_features: ArrayLike | None, n_features: int) -> np.nd
 	return names
 
 
-def as_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray:
+def as_weights(
+	sample_weight: ArrayLike | None, n_samples: int, *, allow_scalar: bool = False
+) -> np.ndarray:
 	"""Convert sample weights to a vector, weighting every sample equally if there are none."""
 	if sample_weight is None:
 		return np.ones(n_samples)
+	if allow_scalar and np.ndim(sample_weight) == 0:
+		sample_weight = np.full(n_samples, as_real("sample_weight", sample_weight))
 
 	weights = as_vector(sample_weight, n_samples)
 	if not weights.any():
@@ -115,10 +119,7 @@ def as_nonnegative_weights(
 	sample_weight: ArrayLike | None, n_samples: int, *, allow_scalar: bool = False
 ) -> np.ndarray:
 	"""Convert the sample weights as ``as_weights`` does, rejecting negative ones."""
-	if allow_scalar and sample_weight is not None and np.ndim(sample_weight) == 0:
-		sample_weight = np.full(n_samples, as_real("sample_weight", sample_weight))
-
-	weights = as_weights(sample_weight, n_samples)
+	weights = as_weights(sample_weight, n_samples, allow_scalar=allow_scalar)
 	if (weights < 0).any():
 		raise ValueError("Sample weights must be non-negative")
 
