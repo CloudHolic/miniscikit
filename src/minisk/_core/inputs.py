@@ -51,6 +51,17 @@ def as_vector(values: ArrayLike, n_samples: int) -> np.ndarray:
 	return vector
 
 
+def as_shaped(name: str, values: ArrayLike, shape: tuple[int, ...], dtype: np.dtype) -> np.ndarray:
+	"""Convert to a finite array that must have the given shape."""
+	array = as_floats(values).astype(dtype)
+	if array.shape != shape:
+		raise ValueError(f"{name} must have the shape {shape}, got {array.shape}")
+	if not np.isfinite(array).all():
+		raise ValueError(f"{name} contains NaN or infinity")
+
+	return array
+
+
 def as_feature_names(input_features: ArrayLike | None, n_features: int) -> np.ndarray:
 	"""Convert feature names to an object array, using ``x0``, ``x1``, ... if none are given."""
 	if input_features is None:
@@ -75,8 +86,13 @@ def as_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray:
 	return weights
 
 
-def as_nonnegative_weights(sample_weight: ArrayLike | None, n_samples: int) -> np.ndarray:
+def as_nonnegative_weights(
+	sample_weight: ArrayLike | None, n_samples: int, *, allow_scalar: bool = False
+) -> np.ndarray:
 	"""Convert the sample weights as ``as_weights`` does, rejecting negative ones."""
+	if allow_scalar and sample_weight is not None and np.ndim(sample_weight) == 0:
+		sample_weight = np.full(n_samples, as_real("sample_weight", sample_weight))
+
 	weights = as_weights(sample_weight, n_samples)
 	if (weights < 0).any():
 		raise ValueError("Sample weights must be non-negative")

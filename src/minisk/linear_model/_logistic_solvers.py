@@ -1,0 +1,86 @@
+"""Solvers of the penalized logistic loss, from a start to the vector of all coefficients."""
+
+from functools import partial
+
+import numpy as np
+
+from minisk._core.caller import warn_caller
+from minisk._optimize.lbfgsb import minimize_lbfgsb
+from minisk._optimize.minimum import Minimum
+from minisk.linear_model._averaged_gradient import averaged_gradient
+from minisk.linear_model._logistic_objective import LogisticObjective
+from minisk.linear_model._newton import SingularHessianError, exact_step, minimize_newton
+from minisk.linear_model._newton_descent import gram_descent_step, row_descent_step
+
+
+def solve_lbfgs(
+	objective: LogisticObjective, start: np.ndarray, *, tol: float, max_iter: int
+) -> Minimum:
+	"""Minimum by the limited-memory quasi-Newton method."""
+	return minimize_lbfgsb(
+		objective.value_and_gradient,
+		start,
+		max_iter=max_iter,
+		gradient_tol=tol,
+		value_tol=64 * float(np.finfo(np.float64).eps),
+		max_evaluations=50,
+	)
+
+
+def solve_newton_cholesky(
+	objective: LogisticObjective, start: np.ndarray, *, tol: float, max_iter: int
+) -> Minimum:
+	"""Minimum by exact Newton steps, or without them from where the Hessian is singular."""
+	try:
+		return minimize_newton(objective, start, exact_step, tol=tol, max_iter=max_iter)
+	except SingularHessianError as error:
+		reached = error.reached
+
+	warn_caller(
+		"The Hessian is singular, so the lbfgs solver goes on. Collinear features cause this, "
+		"and a larger alpha avoids it",
+		UserWarning,
+	)
+	rest = solve_lbfgs(objective, reached.x, tol=tol, max_iter=max_iter - reached.n_iter)
+
+	return Minimum(rest.x, reached.n_iter + rest.n_iter, rest.converged)
+
+
+def solve_newton_descent(
+	objective: LogisticObjective, start: np.ndarray, *, gram: bool, tol: float, max_iter: int
+) -> Minimum:
+	"""Minimum by Newton steps from coordinate descent, on the Hessian if ``gram`` is True."""
+	step = partial(gram_descent_step if gram else row_descent_step, l1=objective.l1, tol=tol)
+
+	return minimize_newton(objective, start, step, tol=tol, max_iter=max_iter)
+
+
+def solve_averaged_gradient(
+	objective: LogisticObjective,
+	X: np.ndarray,
+	start: np.ndarray,
+	*,
+	l1: float,
+	l2: float,
+	unbiased: bool,
+	tol: float,
+	max_iter: int,
+	rng: np.random.Generator,
+) -> Minimum:
+	"""Minimum by stochastic average gradients."""
+	shaped = start if objective.n_outputs == 1 else start.reshape(objective.n_outputs, -1).T
+	reached = averaged_gradient(
+		X,
+		objective.row_derivative,
+		shaped,
+		curvatures=objective.row_curvatures(),
+		l1=l1,
+		l2=l2,
+		fit_intercept=len(shaped) > X.shape[1],
+		unbiased=unbiased,
+		tol=tol,
+		max_iter=max_iter,
+		rng=rng,
+	)
+
+	return Minimum(reached.x.T.ravel(), reached.n_iter, reached.converged)
