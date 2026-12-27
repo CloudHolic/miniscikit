@@ -4,9 +4,10 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 
+from minisk._optimize.line_search import Point
+from minisk._optimize.subgradient import subgradient_sizes
 from minisk.linear_model._coordinate_descent import soft_threshold
 from minisk.linear_model._logistic_objective import Curvature
-from minisk.linear_model._newton import Point, steepest
 
 _MAX_PASSES = 1000
 
@@ -126,7 +127,7 @@ def _descend(
 ) -> np.ndarray:
 	"""Step to the minimum of the quadratic with the absolute penalty."""
 	l2, n_outputs = curvature.l2, curvature.n_outputs
-	outer = steepest(point.gradient, point.x, l1)
+	outer = float(subgradient_sizes(point.gradient, point.x, l1).max())
 	limit = max(min(0.01, outer) * outer, 0.1 * tol)
 	x = point.x.copy()
 
@@ -148,7 +149,7 @@ def _descend(
 			x += change
 			quadratic.shift(change)
 
-		if steepest(quadratic.slopes(), x, l1) <= limit:
+		if subgradient_sizes(quadratic.slopes(), x, l1).max() <= limit:
 			break
 
 	return x - point.x

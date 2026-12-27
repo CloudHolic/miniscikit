@@ -25,10 +25,10 @@ from minisk.linear_model._logistic_objective import LogisticObjective
 from minisk.linear_model._logistic_solvers import (
 	solve_averaged_gradient,
 	solve_lbfgs,
+	solve_newton_cg,
 	solve_newton_cholesky,
 	solve_newton_descent,
 )
-from minisk.linear_model._newton import minimize_newton_cg
 
 type _Solver = Literal[
 	"lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "sag", "saga"
@@ -104,7 +104,7 @@ class LogisticRegression(LogProbabilityClassifier):
 			case "lbfgs":
 				minimum = solve_lbfgs(objective, start, tol=tol, max_iter=max_iter)
 			case "newton-cg":
-				minimum = minimize_newton_cg(objective, start, tol=tol, max_iter=max_iter)
+				minimum = solve_newton_cg(objective, start, tol=tol, max_iter=max_iter)
 			case "newton-cholesky":
 				minimum = solve_newton_cholesky(objective, start, tol=tol, max_iter=max_iter)
 			case "newton-cd" | "newton-cd-gram":
