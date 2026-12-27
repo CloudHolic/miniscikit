@@ -4,6 +4,8 @@ import numpy as np
 
 type Seed = int | np.integer | np.random.RandomState | None
 
+MAX_SEED = np.iinfo(np.int32).max
+
 
 def as_generator(random_state: Seed) -> np.random.Generator:
 	"""Create a generator from a ``random_state`` argument."""

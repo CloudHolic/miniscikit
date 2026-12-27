@@ -9,12 +9,11 @@ from numpy.typing import ArrayLike
 
 from minisk._core.estimator import Estimator
 from minisk._core.parameters import check_counts
-from minisk._core.random import Seed, as_generator
+from minisk._core.random import MAX_SEED, Seed, as_generator
 from minisk.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 type OobScore = bool | Callable[[np.ndarray, np.ndarray], float]
 
-MAX_SEED = np.iinfo(np.int32).max
 FEW_SAMPLES = 10
 
 

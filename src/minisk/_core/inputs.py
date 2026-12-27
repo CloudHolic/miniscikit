@@ -5,7 +5,9 @@ from enum import Enum
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.caller import warn_caller
 from minisk._core.parameters import check_choice
+from minisk.exceptions import DataConversionWarning
 
 
 def as_floats(values: ArrayLike) -> np.ndarray:
@@ -38,6 +40,20 @@ def as_columns(values: ArrayLike) -> np.ndarray:
 	array = np.asarray(values)
 
 	return as_matrix(array[:, np.newaxis] if array.ndim == 1 else array)
+
+
+def as_flat(values: ArrayLike) -> np.ndarray:
+	"""Convert the input to an array, warning if it is a column, which becomes 1D."""
+	array = np.asarray(values)
+	if array.ndim != 2 or array.shape[1] != 1:
+		return array
+
+	warn_caller(
+		"y is a column, but a 1D array is expected, so its shape is changed",
+		DataConversionWarning,
+	)
+
+	return array[:, 0]
 
 
 def as_vector(values: ArrayLike, n_samples: int) -> np.ndarray:

@@ -3,6 +3,7 @@
 from minisk._losses.absolute_error import AbsoluteError
 from minisk._losses.cox import Cox
 from minisk._losses.expectile import Expectile
+from minisk._losses.exponential import Exponential
 from minisk._losses.fair import Fair
 from minisk._losses.focal import Focal
 from minisk._losses.gamma import Gamma
@@ -23,6 +24,7 @@ __all__ = [
 	"AbsoluteError",
 	"Cox",
 	"Expectile",
+	"Exponential",
 	"Fair",
 	"Focal",
 	"Gamma",

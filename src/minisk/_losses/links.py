@@ -39,3 +39,15 @@ class LogitLink:
 	def inverse_link(self, raw: np.ndarray) -> np.ndarray:
 		"""Prediction given by each raw prediction."""
 		return sigmoid(raw)
+
+
+class HalfLogitLink:
+	"""Link of losses that predict the sigmoid of twice their raw predictions."""
+
+	def link(self, prediction: np.ndarray) -> np.ndarray:
+		"""Raw prediction that gives each prediction."""
+		return (np.log(prediction) - np.log1p(-prediction)) / 2
+
+	def inverse_link(self, raw: np.ndarray) -> np.ndarray:
+		"""Prediction given by each raw prediction."""
+		return sigmoid(2 * raw)

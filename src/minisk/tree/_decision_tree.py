@@ -17,6 +17,7 @@ from minisk._trees.absolute import AbsoluteMeasure
 from minisk._trees.candidates import TreeSplitRules
 from minisk._trees.categories import CategoryCodes
 from minisk._trees.growth import TreeGrowthRules, grow_greedy
+from minisk._trees.importance import impurity_decreases
 from minisk._trees.measures import Measure
 from minisk._trees.objectives import Entropy, Gini, Poisson, SquaredError
 from minisk._trees.pruning import prune, pruning_path
@@ -83,16 +84,7 @@ class _DecisionTree(Estimator):
 	def feature_importances_(self) -> np.ndarray:
 		"""Normalized impurity decrease from the splits on each feature."""
 		self._check_fitted()
-		tree = self.tree_
-		if tree.impurity is None or tree.weighted_n_node_samples is None:
-			raise ValueError("tree_ needs impurity and weighted_n_node_samples")
-
-		weighted = tree.weighted_n_node_samples * tree.impurity
-		split = tree.children_left != -1
-		left, right = tree.children_left[split], tree.children_right[split]
-		decrease = weighted[split] - weighted[left] - weighted[right]
-
-		importances = np.bincount(tree.feature[split], decrease, minlength=self.n_features_in_)
+		importances = impurity_decreases(self.tree_, self.n_features_in_)
 		total = importances.sum()
 
 		return importances / total if total > 0 else importances

@@ -3,6 +3,8 @@
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.inputs import as_flat
+
 
 def as_labels(values: ArrayLike) -> np.ndarray:
 	"""Convert the input to one class label per sample, or to a label indicator matrix."""
@@ -19,6 +21,19 @@ def as_class_codes(values: ArrayLike) -> tuple[list[np.ndarray], np.ndarray]:
 	found = [np.unique(column, return_inverse=True) for column in labels.reshape(len(labels), -1).T]
 
 	return [classes for classes, _ in found], np.stack([codes for _, codes in found], axis=1)
+
+
+def as_single_labels(values: ArrayLike, n_samples: int) -> tuple[np.ndarray, np.ndarray]:
+	"""Sorted classes, at least 2, and the position of the only label of each sample among them."""
+	classes, codes = as_class_codes(as_flat(values))
+	if len(classes) > 1:
+		raise ValueError(f"y must have one label per sample, got {len(classes)} columns")
+	if len(codes) != n_samples:
+		raise ValueError(f"y has {len(codes)} samples, but X has {n_samples}")
+	if len(classes[0]) < 2:
+		raise ValueError(f"y must have at least 2 classes, got only {classes[0][0]!r}")
+
+	return classes[0], codes[:, 0]
 
 
 def is_numeric(labels: np.ndarray) -> bool:

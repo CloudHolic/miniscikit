@@ -15,12 +15,12 @@ from minisk._core.inputs import (
 	as_nonnegative_weights,
 	as_real,
 )
-from minisk._core.labels import as_class_codes
+from minisk._core.labels import as_single_labels
 from minisk._core.numeric import sigmoid, softmax
 from minisk._core.parameters import check_choice
 from minisk._core.random import Seed, as_generator
 from minisk._optimize.minimum import Minimum
-from minisk.exceptions import ConvergenceWarning, DataConversionWarning
+from minisk.exceptions import ConvergenceWarning
 from minisk.linear_model._logistic_objective import LogisticObjective
 from minisk.linear_model._logistic_solvers import (
 	solve_averaged_gradient,
@@ -79,7 +79,7 @@ class LogisticRegression(LogProbabilityClassifier):
 
 		X = as_matrix(X)
 		solver = self._choose_solver(X, penalized=alpha > 0 and l1_ratio > 0)
-		classes, codes = _as_classes(y, len(X))
+		classes, codes = as_single_labels(y, len(X))
 		weights = as_nonnegative_weights(sample_weight, len(X), allow_scalar=True)
 		weights = weights * class_sample_weights(
 			self.class_weight, [classes], codes[:, np.newaxis], weights
@@ -197,21 +197,3 @@ class LogisticRegression(LogProbabilityClassifier):
 			self.intercept_ = coefficients[:, n_features]
 		self.n_iter_ = np.array([minimum.n_iter])
 		self.n_features_in_ = n_features
-
-
-def _as_classes(y: ArrayLike, n_samples: int) -> tuple[np.ndarray, np.ndarray]:
-	if np.ndim(y) == 2 and np.shape(y)[1] == 1:
-		warn_caller(
-			"y is a column, but a 1D array is expected, so its shape is changed",
-			DataConversionWarning,
-		)
-
-	classes, codes = as_class_codes(y)
-	if len(classes) > 1:
-		raise ValueError(f"y must have one label per sample, got {len(classes)} columns")
-	if len(codes) != n_samples:
-		raise ValueError(f"y has {len(codes)} samples, but X has {n_samples}")
-	if len(classes[0]) < 2:
-		raise ValueError(f"y must have at least 2 classes, got only {classes[0][0]!r}")
-
-	return classes[0], codes[:, 0]
