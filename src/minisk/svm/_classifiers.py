@@ -12,11 +12,11 @@ from minisk._core.inputs import as_flag, as_nonnegative_weights, as_real
 from minisk._core.labels import as_single_labels
 from minisk._core.parameters import check_choice
 from minisk._core.random import Seed, as_generator
+from minisk._core.votes import class_scores, count_votes
 from minisk.svm._kernel_machine import Gamma, Kernel, KernelMachine, SupportVectors, Training
 from minisk.svm._kernel_tables import KernelTable
 from minisk.svm._problems import classification, nu_classification
 from minisk.svm._sequential_optimization import Options, Solution, optimize
-from minisk.svm._votes import class_scores, count_votes, pair_coefficients
 
 
 class KernelClassifier(KernelMachine, Classifier, ABC):
@@ -143,7 +143,7 @@ class KernelClassifier(KernelMachine, Classifier, ABC):
 		self.n_iter_ = np.array([solution.n_iter for solution in solutions], dtype=np.int32)
 
 	def _decision_coefficients(self) -> np.ndarray:
-		return pair_coefficients(super()._decision_coefficients(), self.n_support_)
+		return _pair_coefficients(super()._decision_coefficients(), self.n_support_)
 
 
 class SVC(KernelClassifier):
@@ -236,3 +236,17 @@ class NuSVC(KernelClassifier):
 			raise ValueError("No decision leaves a margin between two of the classes")
 
 		return solution, margin
+
+
+def _pair_coefficients(dual: np.ndarray, n_support: np.ndarray) -> np.ndarray:
+	"""Coefficients of all support vectors in the decision of each pair of classes."""
+	n_classes = len(n_support)
+	owners = np.repeat(np.arange(n_classes), n_support)
+	firsts, seconds = np.triu_indices(n_classes, 1)
+
+	return np.stack(
+		[
+			np.where(owners == i, dual[j - 1], 0) + np.where(owners == j, dual[i], 0)
+			for i, j in zip(firsts, seconds, strict=True)
+		]
+	)

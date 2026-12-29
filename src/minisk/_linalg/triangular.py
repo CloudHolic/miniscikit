@@ -25,6 +25,11 @@ def solve_upper(upper: np.ndarray, right: np.ndarray) -> np.ndarray:
 	return solve_lower(upper[::-1, ::-1], right[::-1])[::-1]
 
 
+def solve_factored(lower: np.ndarray, right: np.ndarray) -> np.ndarray:
+	"""Solution for the matrix of which ``lower`` is the Cholesky factor."""
+	return solve_upper(lower.T, solve_lower(lower, right))
+
+
 def invert_lower(lower: np.ndarray) -> np.ndarray:
 	"""Inverse of a lower triangular matrix, which is lower triangular too."""
 	size = len(lower)

@@ -48,6 +48,11 @@ def line_search(
 	for _ in range(max_evaluations):
 		x = start.x + step * direction
 		value, gradient = objective(x)
+		if not np.isfinite(value):
+			max_step = max(step, best.step)
+			step = (best.step + step) / 2
+			continue
+
 		point = Point(x, value, gradient)
 		trial = _Trial(step, value, float(gradient @ direction))
 		bound = start.value + step * required

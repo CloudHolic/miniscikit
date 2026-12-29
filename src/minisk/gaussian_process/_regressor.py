@@ -8,20 +8,19 @@ from numpy.typing import ArrayLike
 
 from minisk._core.caller import warn_caller
 from minisk._core.estimator import Regressor
-from minisk._core.inputs import as_columns, as_flag, as_integer, as_matrix, as_real
+from minisk._core.inputs import as_columns, as_flag, as_integer, as_real
 from minisk._core.random import Seed, as_generator
-from minisk._linalg.triangular import invert_lower, solve_lower, solve_upper
-from minisk.exceptions import NotFittedError
+from minisk._linalg.triangular import invert_lower, solve_factored, solve_lower
+from minisk.gaussian_process._gaussian_process import GaussianProcess, as_samples
 from minisk.gaussian_process._theta_search import Optimizer, most_likely_kernel, starting_kernel
 from minisk.gaussian_process.kernels import Kernel
 
 
-class GaussianProcessRegressor(Regressor):
+class GaussianProcessRegressor(GaussianProcess, Regressor):
 	"""Regression on functions whose covariance is a kernel."""
 
 	x_train_: np.ndarray
 	y_train_: np.ndarray
-	kernel_: Kernel
 	l_: np.ndarray
 	alpha_: np.ndarray
 	log_marginal_likelihood_value_: float
@@ -51,7 +50,7 @@ class GaussianProcessRegressor(Regressor):
 		"""Find the most likely kernel and condition the functions on the data."""
 		kernel = starting_kernel(self.kernel)
 		copy = as_flag("copy_x_train", self.copy_x_train)
-		samples = _as_samples(x, kernel, copy=copy)
+		samples = as_samples(x, kernel, copy=copy)
 		targets = as_columns(y).astype(np.float64)
 		if len(targets) != len(samples):
 			raise ValueError(f"y has {len(targets)} samples, but x has {len(samples)}")
@@ -85,7 +84,7 @@ class GaussianProcessRegressor(Regressor):
 		self.x_train_, self.y_train_ = samples, targets.reshape(shape)
 		self.kernel_, self.log_marginal_likelihood_value_ = kernel, likelihood
 		self.l_ = lower
-		self.alpha_ = _solve(lower, targets).reshape(shape)
+		self.alpha_ = solve_factored(lower, targets).reshape(shape)
 		self._center, self._scale, self._noise = center, scale, noise
 		if samples.ndim == 2:
 			self.n_features_in_ = samples.shape[1]
@@ -117,12 +116,9 @@ class GaussianProcessRegressor(Regressor):
 		if return_std and return_cov:
 			raise RuntimeError("Only one of return_std and return_cov can be True")
 
-		fitted = hasattr(self, "alpha_")
+		fitted = hasattr(self, "kernel_")
 		kernel = self.kernel_ if fitted else starting_kernel(self.kernel)
-		if fitted and kernel.requires_vector_input:
-			samples = self._as_new_samples(x)
-		else:
-			samples = _as_samples(x, kernel)
+		samples = self._as_queries(x) if fitted else as_samples(x, kernel)
 
 		if fitted:
 			cross = kernel(samples, self.x_train_)
@@ -190,20 +186,8 @@ class GaussianProcessRegressor(Regressor):
 
 		return (value, gradient) if eval_gradient else value
 
-	def _check_fitted(self) -> None:
-		# A kernel may take samples that have no features to count.
-		if not hasattr(self, "alpha_"):
-			raise NotFittedError(f"{type(self).__name__} is not fitted yet, call fit first")
-
 	def _n_targets(self) -> int | None:
 		return None if self.n_targets is None else as_integer("n_targets", self.n_targets, low=1)
-
-
-def _as_samples(x: ArrayLike, kernel: Kernel, *, copy: bool = False) -> np.ndarray:
-	if kernel.requires_vector_input:
-		return as_matrix(x, copy=copy)
-
-	return np.array(x) if copy else np.asarray(x)
 
 
 def _as_noise(alpha: float | ArrayLike, n_samples: int) -> np.ndarray:
@@ -227,11 +211,6 @@ def _with_noise(covariance: np.ndarray, noise: np.ndarray) -> np.ndarray:
 	return noisy
 
 
-def _solve(lower: np.ndarray, right: np.ndarray) -> np.ndarray:
-	"""Solution for the matrix of which ``lower`` is the Cholesky factor."""
-	return solve_upper(lower.T, solve_lower(lower, right))
-
-
 def _log_likelihood(
 	kernel: Kernel,
 	samples: np.ndarray,
@@ -251,7 +230,7 @@ def _log_likelihood(
 		return -math.inf, np.zeros(derivatives.shape[2])
 
 	n_samples, n_targets = targets.shape
-	weights = _solve(lower, targets)
+	weights = solve_factored(lower, targets)
 	log_determinant = 2 * np.log(np.diag(lower)).sum()
 	value = -0.5 * (
 		np.vdot(targets, weights)
