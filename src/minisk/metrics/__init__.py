@@ -6,6 +6,7 @@ from minisk.metrics.pairwise import (
 	euclidean_distances,
 	nan_euclidean_distances,
 	pairwise_distances,
+	pairwise_kernels,
 )
 
 __all__ = [
@@ -14,5 +15,6 @@ __all__ = [
 	"mean_squared_error",
 	"nan_euclidean_distances",
 	"pairwise_distances",
+	"pairwise_kernels",
 	"roc_auc_score",
 ]

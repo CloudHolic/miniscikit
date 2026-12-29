@@ -1,19 +1,18 @@
 """Distances between every pair of samples."""
 
-from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk._core.inputs import as_flag, as_matrix, as_vector
+from minisk._core.inputs import as_flag, as_pair, as_vector
 from minisk._core.parameters import check_choice
 from minisk._distances.angles import Cosine, Haversine
 from minisk._distances.choice import MetricName, as_metric
 from minisk._distances.metric import CustomMetric, Metric
 from minisk._distances.minkowski import Manhattan
 from minisk._distances.missing import NanEuclidean
-from minisk.metrics.pairwise._inputs import as_pair
+from minisk.metrics.pairwise._inputs import as_precomputed, as_rows
 
 
 def pairwise_distances(
@@ -32,11 +31,15 @@ def pairwise_distances(
 		allow_nan = allow_infinity = not as_flag("ensure_all_finite", ensure_all_finite)
 
 	if callable(metric) and np.asarray(x).dtype.kind not in "iuf":
-		return _custom_distances(x, y, metric, kwds)
+		return CustomMetric(metric, kwds).table(*as_rows(x, y))
 	if isinstance(metric, str) and metric in NAMED:
 		return NAMED[metric](x, y, **kwds)
 	if metric == "precomputed":
-		return _given_distances(x, y, kwds, allow_nan=allow_nan, allow_infinity=allow_infinity)
+		distances = as_precomputed(x, y, kwds, allow_nan=allow_nan, allow_infinity=allow_infinity)
+		if (distances < 0).any():
+			raise ValueError("Distances must be non-negative")
+
+		return distances
 
 	x, y = as_pair(x, y, allow_nan=allow_nan, allow_infinity=allow_infinity)
 	data = x.astype(np.float64, copy=False) if y is x else None
@@ -140,42 +143,6 @@ def _table(metric: Metric, x: np.ndarray, y: np.ndarray) -> np.ndarray:
 		distances = metric.table(a, b)
 	if y is x and not isinstance(metric, CustomMetric):
 		np.fill_diagonal(distances, 0)
-
-	return distances
-
-
-def _custom_distances(
-	x: ArrayLike,
-	y: ArrayLike | None,
-	metric: Callable[..., Any],
-	arguments: Mapping[str, Any],
-) -> np.ndarray:
-	"""Distances by a function that takes samples which are not numbers."""
-	a = np.asarray(x)
-	b = a if y is None else np.asarray(y)
-	if a.ndim != 2 or b.ndim != 2 or a.size == 0 or b.size == 0:
-		raise ValueError(f"Expected non-empty 2D arrays, got shapes {a.shape} and {b.shape}")
-
-	return CustomMetric(metric, arguments).table(a, b)
-
-
-def _given_distances(
-	x: ArrayLike,
-	y: ArrayLike | None,
-	parameters: Mapping[str, Any],
-	*,
-	allow_nan: bool,
-	allow_infinity: bool,
-) -> np.ndarray:
-	if parameters:
-		raise ValueError(f'metric="precomputed" has no parameters, got {", ".join(parameters)}')
-
-	distances = as_matrix(x, allow_nan=allow_nan, allow_infinity=allow_infinity)
-	n_columns = len(distances) if y is None else len(np.asarray(y))
-	if distances.shape[1] != n_columns:
-		raise ValueError(f"x must hold distances to {n_columns} samples, got {distances.shape[1]}")
-	if (distances < 0).any():
-		raise ValueError("Distances must be non-negative")
 
 	return distances
 

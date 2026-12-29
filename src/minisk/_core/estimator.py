@@ -1,53 +1,25 @@
 """Base classes of all estimators."""
 
-import inspect
-from typing import Any, Self
-
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.configurable import Configurable, constructor_parameters
 from minisk._core.inputs import as_columns, as_matrix, as_weights
 from minisk._core.labels import as_labels
 from minisk._core.scores import matches, r2
 from minisk.exceptions import NotFittedError
 
 
-class Estimator:
-	"""An object configured by its constructor parameters and fitted to data."""
+class Estimator(Configurable):
+	"""A configurable object that is fitted to data."""
 
 	n_features_in_: int
-
-	def get_params(self, deep: bool = True) -> dict[str, Any]:
-		"""Parameters including those of nested estimators if ``deep`` is True."""
-		params = {name: getattr(self, name) for name in _parameters(self)}
-
-		if deep:
-			for name, value in list(params.items()):
-				if isinstance(value, Estimator):
-					params |= {f"{name}__{key}": inner for key, inner in value.get_params().items()}
-
-		return params
-
-	def set_params(self, **params: Any) -> Self:
-		"""Set parameters, addressing those of nested estimators as ``<name>__<parameter>``."""
-		# Sorting puts a nested estimator before its own parameters.
-		for key in sorted(params):
-			name, separator, inner_key = key.partition("__")
-			if name not in _parameters(self):
-				raise ValueError(f"{type(self).__name__} has no parameter {name!r}")
-
-			if separator:
-				getattr(self, name).set_params(**{inner_key: params[key]})
-			else:
-				setattr(self, name, params[key])
-
-		return self
 
 	def __repr__(self) -> str:
 		# Comparing by repr avoids the elementwise equality of array parameters.
 		changed = [
 			f"{name}={getattr(self, name)!r}"
-			for name, parameter in _parameters(self).items()
+			for name, parameter in constructor_parameters(self).items()
 			if repr(getattr(self, name)) != repr(parameter.default)
 		]
 
@@ -131,7 +103,3 @@ class Regressor(Estimator):
 		truth, predicted = as_columns(y), as_columns(self.predict(x))
 
 		return r2(truth, predicted, as_weights(sample_weight, len(truth)))
-
-
-def _parameters(estimator: Estimator) -> dict[str, inspect.Parameter]:
-	return dict(sorted(inspect.signature(type(estimator)).parameters.items()))

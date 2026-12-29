@@ -44,6 +44,27 @@ def as_matrix(
 	return matrix.copy() if copy and np.may_share_memory(matrix, values) else matrix
 
 
+def as_pair(
+	first: ArrayLike,
+	second: ArrayLike | None,
+	*,
+	allow_nan: bool = False,
+	allow_infinity: bool = False,
+	copy: bool = False,
+) -> tuple[np.ndarray, np.ndarray]:
+	"""Two matrices of the same features and type, which are one array if there is no second."""
+	a = as_matrix(first, allow_nan=allow_nan, allow_infinity=allow_infinity, copy=copy)
+	if second is None or second is first:
+		return a, a
+
+	b = as_matrix(second, allow_nan=allow_nan, allow_infinity=allow_infinity, copy=copy)
+	if a.shape[1] != b.shape[1]:
+		raise ValueError(f"x has {a.shape[1]} features, but y has {b.shape[1]}")
+
+	dtype = np.result_type(a, b)
+	return a.astype(dtype, copy=False), b.astype(dtype, copy=False)
+
+
 def as_columns(values: ArrayLike) -> np.ndarray:
 	"""Convert the input to a finite float matrix, making a 1D array its only column."""
 	array = np.asarray(values)

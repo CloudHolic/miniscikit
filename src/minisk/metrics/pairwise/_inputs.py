@@ -1,4 +1,7 @@
-"""Conversion of the samples to compare."""
+"""Conversion of samples that are not numbers and of tables computed beforehand."""
+
+from collections.abc import Mapping
+from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -6,22 +9,31 @@ from numpy.typing import ArrayLike
 from minisk._core.inputs import as_matrix
 
 
-def as_pair(
-	first: ArrayLike,
-	second: ArrayLike | None,
+def as_rows(first: ArrayLike, second: ArrayLike | None) -> tuple[np.ndarray, np.ndarray]:
+	"""Two tables of values of any type, which are one array if there is no second."""
+	a = np.asarray(first)
+	b = a if second is None else np.asarray(second)
+	if a.ndim != 2 or b.ndim != 2 or a.size == 0 or b.size == 0:
+		raise ValueError(f"Expected non-empty 2D arrays, got shapes {a.shape} and {b.shape}")
+
+	return a, b
+
+
+def as_precomputed(
+	table: ArrayLike,
+	others: ArrayLike | None,
+	parameters: Mapping[str, Any],
 	*,
 	allow_nan: bool = False,
 	allow_infinity: bool = False,
-	copy: bool = False,
-) -> tuple[np.ndarray, np.ndarray]:
-	"""Two matrices of the same features and type, which are one array if there is no second."""
-	a = as_matrix(first, allow_nan=allow_nan, allow_infinity=allow_infinity, copy=copy)
-	if second is None or second is first:
-		return a, a
+) -> np.ndarray:
+	"""A table of the values between samples and ``others``, or each other if there are none."""
+	if parameters:
+		raise ValueError(f'metric="precomputed" has no parameters, got {", ".join(parameters)}')
 
-	b = as_matrix(second, allow_nan=allow_nan, allow_infinity=allow_infinity, copy=copy)
-	if a.shape[1] != b.shape[1]:
-		raise ValueError(f"x has {a.shape[1]} features, but y has {b.shape[1]}")
+	values = as_matrix(table, allow_nan=allow_nan, allow_infinity=allow_infinity)
+	n_columns = len(values) if others is None else len(np.asarray(others))
+	if values.shape[1] != n_columns:
+		raise ValueError(f"x must hold values for {n_columns} samples, got {values.shape[1]}")
 
-	dtype = np.result_type(a, b)
-	return a.astype(dtype, copy=False), b.astype(dtype, copy=False)
+	return values

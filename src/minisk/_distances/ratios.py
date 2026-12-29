@@ -30,6 +30,16 @@ class BrayCurtis(FeatureShares):
 		return ratio(np.vecdot(np.abs(a - b), self.weights), np.vecdot(np.abs(a + b), self.weights))
 
 
+class ChiSquared(Metric):
+	"""Sum of the squared differences, each relative to the sum of the non-negative values."""
+
+	obeys_triangle = False
+
+	def between(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+		"""Distances along the last axis of arrays that broadcast."""
+		return ratio((a - b) ** 2, a + b).sum(axis=-1)
+
+
 class Hamming(FeatureShares):
 	"""Share of the features that differ."""
 
