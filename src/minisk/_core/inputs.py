@@ -45,17 +45,19 @@ def as_matrix(
 	return matrix.copy() if copy and np.may_share_memory(matrix, values) else matrix
 
 
-def as_distances(values: ArrayLike) -> np.ndarray:
+def as_distances(values: ArrayLike, *, allow_infinity: bool = False) -> np.ndarray:
 	"""Convert to a symmetric matrix of the distances between samples."""
-	distances = as_matrix(values)
+	distances = as_matrix(values, allow_infinity=allow_infinity)
 	if distances.shape[0] != distances.shape[1]:
 		raise ValueError(f"Distances must form a square matrix, got shape {distances.shape}")
 	if (distances < 0).any():
 		raise ValueError("Distances must be non-negative")
 
 	# Rounding may leave a little of both even in the distances of real samples.
-	allowed = 1e-5 * distances.max()
-	if (np.abs(distances - distances.T) > allowed).any():
+	allowed = 1e-5 * distances[np.isfinite(distances)].max(initial=0)
+	unequal = distances != distances.T
+
+	if (np.abs(distances[unequal] - distances.T[unequal]) > allowed).any():
 		raise ValueError("Distances must form a symmetric matrix")
 	if (distances.diagonal() > allowed).any():
 		raise ValueError("The distance of each sample to itself must be 0")

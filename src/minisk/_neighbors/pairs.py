@@ -24,3 +24,19 @@ def neighbor_pairs(found: Iterable[tuple[np.ndarray, np.ndarray]], n_samples: in
 		keys.append(samples[others] * n_samples + neighbors[others])
 
 	return NeighborPairs(*np.divmod(np.sort(np.concatenate(keys)), n_samples))
+
+
+def first_linked(a: np.ndarray, b: np.ndarray, n_samples: int) -> np.ndarray:
+	"""First of all the samples that each one is linked to, directly or through others."""
+	roots = np.arange(n_samples)
+
+	while True:
+		first, second = roots[a], roots[b]
+		apart = first != second
+		if not apart.any():
+			return roots
+
+		a, b, first, second = a[apart], b[apart], first[apart], second[apart]
+		np.minimum.at(roots, np.maximum(first, second), np.minimum(first, second))
+		while (roots[roots] != roots).any():
+			roots = roots[roots]

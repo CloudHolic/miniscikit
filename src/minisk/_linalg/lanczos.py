@@ -1,5 +1,7 @@
 """Partial decompositions by Lanczos iteration."""
 
+from collections.abc import Callable
+
 import numpy as np
 
 
@@ -47,6 +49,47 @@ def partial_svd(
 		steps = min(2 * steps, n_cols)
 
 	return left[:steps].T @ p[:, :k], s[:k], qt[:k] @ right[:steps]
+
+
+def top_eigenvectors(
+	product: Callable[[np.ndarray], np.ndarray],
+	known: np.ndarray,
+	k: int,
+	*,
+	tol: float,
+	max_steps: int,
+	rng: np.random.Generator,
+) -> np.ndarray:
+	"""``k`` eigenvectors of a symmetric matrix after the ``known`` one, by largest eigenvalue."""
+	n_most = min(max_steps, len(known) - 1)
+	basis = known[np.newaxis]
+	alpha, beta = np.empty(0), np.empty(0)
+	tiny = float(np.finfo(np.float64).eps * np.linalg.norm(product(known)))
+	following = _extend(rng.uniform(-1, 1, len(known)), basis, tiny, rng)[1]
+
+	done = 0
+	steps = min(max(2 * k + 1, 20), n_most)
+
+	while True:
+		basis = np.concatenate([basis, np.empty((steps - done, len(known)))])
+		alpha = np.concatenate([alpha, np.empty(steps - done)])
+		beta = np.concatenate([beta, np.zeros(steps - done)])
+
+		for j in range(done, steps):
+			basis[j + 1] = following
+			w = product(following)
+			alpha[j] = w @ following
+			if j + 2 < len(known):
+				beta[j], following = _extend(w, basis[: j + 2], tiny, rng)
+
+		done = steps
+		tridiagonal = np.diag(alpha) + np.diag(beta[:-1], 1) + np.diag(beta[:-1], -1)
+		vectors = np.linalg.eigh(tridiagonal)[1][:, ::-1][:, :k]
+
+		if done == n_most or np.all(np.abs(beta[-1] * vectors[-1]) <= tol):
+			return basis[1:].T @ vectors
+
+		steps = min(2 * steps, n_most)
 
 
 def _extend(
