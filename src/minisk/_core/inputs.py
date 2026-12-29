@@ -1,7 +1,8 @@
 """Conversion of user inputs into validated arrays and values."""
 
+from collections.abc import Mapping
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -42,6 +43,24 @@ def as_matrix(
 		raise ValueError(f"Input contains {' and '.join(refused)}")
 
 	return matrix.copy() if copy and np.may_share_memory(matrix, values) else matrix
+
+
+def as_distances(values: ArrayLike) -> np.ndarray:
+	"""Convert to a symmetric matrix of the distances between samples."""
+	distances = as_matrix(values)
+	if distances.shape[0] != distances.shape[1]:
+		raise ValueError(f"Distances must form a square matrix, got shape {distances.shape}")
+	if (distances < 0).any():
+		raise ValueError("Distances must be non-negative")
+
+	# Rounding may leave a little of both even in the distances of real samples.
+	allowed = 1e-5 * distances.max()
+	if (np.abs(distances - distances.T) > allowed).any():
+		raise ValueError("Distances must form a symmetric matrix")
+	if (distances.diagonal() > allowed).any():
+		raise ValueError("The distance of each sample to itself must be 0")
+
+	return distances
 
 
 def as_pair(
@@ -205,6 +224,16 @@ def as_flag(name: str, value: object) -> bool:
 		raise ValueError(f"{name} must be a boolean, got {value!r}")
 
 	return bool(value)
+
+
+def as_mapping(name: str, value: object) -> dict[str, Any]:
+	"""``value`` as a new dictionary, which is empty if it is None."""
+	if value is None:
+		return {}
+	if not isinstance(value, Mapping):
+		raise ValueError(f"{name} must be a mapping, got {value!r}")
+
+	return dict(value)
 
 
 def as_directions(monotonic_cst: ArrayLike | None, n_features: int) -> np.ndarray:

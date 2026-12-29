@@ -25,6 +25,12 @@ class SquaredEuclidean(ScaledMetric):
 		"""Sums of squares along the last axis."""
 		return np.vecdot(differences, differences)
 
+	def ranks(self, a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray | float]:
+		"""Squared distances from a matrix product, and the most each may be off."""
+		norms = np.vecdot(a, a)[:, np.newaxis] + np.vecdot(b, b)
+
+		return norms - 2 * (a @ b.T), self._rounding(a, norms)
+
 	def within(self, a: np.ndarray, b: np.ndarray, radius: float) -> np.ndarray:
 		"""Whether each sample of ``a`` is at most ``radius`` away from each of ``b``."""
 		return self._within(a, b, radius, radius)
@@ -32,9 +38,11 @@ class SquaredEuclidean(ScaledMetric):
 	def _within(self, a: np.ndarray, b: np.ndarray, radius: float, square: float) -> np.ndarray:
 		norms = np.vecdot(a, a)[:, np.newaxis] + np.vecdot(b, b)
 		excess = norms - 2 * (a @ b.T) - square
-		error = 4 * (a.shape[1] + 4) * np.finfo(np.float64).eps * (norms + square)
 
-		return self._settled(a, b, radius, excess, error)
+		return self._settled(a, b, radius, excess, self._rounding(a, norms + square))
+
+	def _rounding(self, a: np.ndarray, size: np.ndarray) -> np.ndarray:
+		return 4 * (a.shape[1] + 4) * np.finfo(np.float64).eps * size
 
 
 class Euclidean(SquaredEuclidean):

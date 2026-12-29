@@ -7,11 +7,14 @@ from minisk import (
 	ensemble,
 	exceptions,
 	extra,
+	gaussian_process,
 	linear_model,
+	manifold,
 	metrics,
 	mixture,
 	model_selection,
 	preprocessing,
+	svm,
 	tree,
 )
 
@@ -22,10 +25,13 @@ __all__ = [
 	"ensemble",
 	"exceptions",
 	"extra",
+	"gaussian_process",
 	"linear_model",
+	"manifold",
 	"metrics",
 	"mixture",
 	"model_selection",
 	"preprocessing",
+	"svm",
 	"tree",
 ]

@@ -30,6 +30,10 @@ class Metric(ABC):
 
 		return distances
 
+	def ranks(self, a: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, np.ndarray | float]:
+		"""Numbers in the order of the distances in ``table``, and the most each may be off."""
+		return self.table(a, b), 0.0
+
 	def within(self, a: np.ndarray, b: np.ndarray, radius: float) -> np.ndarray:
 		"""Whether each sample of ``a`` is at most ``radius`` away from each of ``b``."""
 		return self.between(a[:, np.newaxis], b) <= radius
