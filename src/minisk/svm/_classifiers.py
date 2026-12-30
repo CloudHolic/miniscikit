@@ -233,7 +233,7 @@ class NuSVC(KernelClassifier):
 		nu = as_real("nu", self.nu, low=0, high=1, open_low=True)
 		solution = optimize(nu_classification(positive, weights, nu), table, options)
 		margin = float(solution.levels[1] - solution.levels[0]) / 2
-		if margin <= options.tol:
+		if margin == 0:
 			raise ValueError("No decision leaves a margin between two of the classes")
 
 		return solution, margin
