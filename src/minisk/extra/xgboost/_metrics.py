@@ -1,21 +1,84 @@
 """Evaluation metrics, each comparing the targets with the predictions."""
 
+import inspect
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 
+from minisk._core.columns import squeezed
 from minisk._core.roc import ranked_totals, roc_area
+from minisk.extra.xgboost._group_data import QueryGroups
 
 type Metric = Callable[[np.ndarray, np.ndarray, np.ndarray], float]
+type UserMetric = Callable[..., float]
 
 EPSILON = 1e-16
 MAXIMIZED = {"auc", "aucpr"}
+
+# Metrics that take several predictions for one target.
+CLASS_METRICS = {"merror", "mlogloss", "auc", "aucpr", "quantile"}
+
+
+@dataclass(frozen=True)
+class NamedMetric:
+	"""Metric recorded under ``name``, and whether a larger value is better."""
+
+	name: str
+	function: Metric
+	maximize: bool
+
+	def value(
+		self,
+		targets: np.ndarray,
+		predictions: np.ndarray,
+		weights: np.ndarray,
+		query: QueryGroups | None,
+	) -> float:
+		"""Value of the metric for these ``predictions``."""
+		if query is not None and query.weighted:
+			raise ValueError("Row-wise metric does not support query group weights.")
+
+		return self.function(targets, predictions, weights)
+
+
+def user_metric(function: UserMetric) -> Metric:
+	"""Metric that calls the user's ``function`` with labels and predictions of one output as 1D."""
+	weighted = "sample_weight" in inspect.signature(function).parameters
+
+	def metric(targets: np.ndarray, predictions: np.ndarray, weights: np.ndarray) -> float:
+		labels, predicted = squeezed(targets), squeezed(predictions)
+		if weighted:
+			return float(function(labels, predicted, sample_weight=weights))
+
+		return float(function(labels, predicted))
+
+	return metric
 
 
 def metric_for(name: str, *, huber_slope: float, alphas: np.ndarray | None) -> Metric:
 	"""Metric of this name, from targets, predictions and sample weights, one row per sample."""
 	base, _, argument = name.partition("@")
+	metric = _metric(name, base, argument, huber_slope, alphas)
+	if base in CLASS_METRICS:
+		return metric
+
+	def checked(y: np.ndarray, p: np.ndarray, w: np.ndarray) -> float:
+		if y.shape != p.shape:
+			raise ValueError(
+				f"Metric {name!r} needs a prediction for each target, "
+				f"got {p.shape[1]} predictions and {y.shape[1]} targets for each sample"
+			)
+
+		return metric(y, p, w)
+
+	return checked
+
+
+def _metric(
+	name: str, base: str, argument: str, huber_slope: float, alphas: np.ndarray | None
+) -> Metric:
 	match base:
 		case "rmse":
 			return lambda y, p, w: math.sqrt(_mean((p - y) ** 2, w))
@@ -32,15 +95,15 @@ def metric_for(name: str, *, huber_slope: float, alphas: np.ndarray | None) -> M
 			return _logloss
 		case "error":
 			threshold = float(argument) if argument else 0.5
-			return lambda y, p, w: _mean((p > threshold) != y, w)
+			return lambda y, p, w: _mean(np.where(p > threshold, 1 - y, y), w)
 		case "merror":
-			return lambda y, p, w: _mean(p.argmax(axis=1) != y[:, 0], w)
+			return lambda y, p, w: _mean(p.argmax(axis=1) != _codes(y, p), w)
 		case "mlogloss":
 			return _multi_logloss
 		case "auc":
-			return lambda y, p, w: _per_class(_auc, y, p, w, weighted=True)
+			return lambda y, p, w: _mean_area(_auc, y, p, w, weighted=True)
 		case "aucpr":
-			return lambda y, p, w: _per_class(_aucpr, y, p, w, weighted=False)
+			return lambda y, p, w: _mean_area(_aucpr, y, p, w, weighted=False)
 		case "poisson-nloglik":
 			return lambda y, p, w: _mean(p - y * np.log(p) + _log_gamma(y + 1), w)
 		case "gamma-nloglik":
@@ -79,7 +142,7 @@ def _logloss(y: np.ndarray, p: np.ndarray, w: np.ndarray) -> float:
 
 
 def _multi_logloss(y: np.ndarray, p: np.ndarray, w: np.ndarray) -> float:
-	chosen = p[np.arange(len(p)), y[:, 0].astype(np.intp)]
+	chosen = p[np.arange(len(p)), _codes(y, p)]
 
 	return _mean(-np.log(np.clip(chosen, EPSILON, 1 - EPSILON)), w)
 
@@ -90,6 +153,9 @@ def _log_gamma(values: np.ndarray) -> np.ndarray:
 
 def _cox(y: np.ndarray, p: np.ndarray, w: np.ndarray) -> float:
 	"""Negative partial log-likelihood per event, which ignores the sample weights."""
+	if y.shape[1] > 1:
+		raise ValueError("cox-nloglik needs one target per sample")
+
 	times, margins = np.abs(y[:, 0]), np.log(p[:, 0])
 	events = y[:, 0] > 0
 	distinct, codes = np.unique(times, return_inverse=True)
@@ -109,7 +175,16 @@ def _pinball(y: np.ndarray, p: np.ndarray, w: np.ndarray, alphas: np.ndarray) ->
 	return float(np.mean([w @ column / w.sum() for column in losses.T]))
 
 
-def _per_class(
+def _codes(y: np.ndarray, p: np.ndarray) -> np.ndarray:
+	"""Class of each sample, of as many as there are predictions."""
+	n_classes = p.shape[1]
+	if n_classes == 1 or y.shape[1] > 1 or not np.isin(y, np.arange(n_classes)).all():
+		raise ValueError("The metric needs a prediction for each class and one label per sample")
+
+	return y[:, 0].astype(np.intp)
+
+
+def _mean_area(
 	area: Callable[[np.ndarray, np.ndarray, np.ndarray], float],
 	y: np.ndarray,
 	p: np.ndarray,
@@ -117,16 +192,19 @@ def _per_class(
 	*,
 	weighted: bool,
 ) -> float:
-	"""Area for two classes, or the mean of the areas of each class against the others."""
-	if p.ndim == 1 or p.shape[1] == 1:
-		return area(y.reshape(len(y), -1)[:, 0] == 1, p.reshape(len(p), -1)[:, 0], w)
+	"""Mean of the areas of the targets, or of each class against the others."""
+	if y.shape == p.shape:
+		if ((y < 0) | (y > 1)).any():
+			raise ValueError("The area under a curve needs labels in [0, 1]")
 
-	labels = y[:, 0].astype(np.intp)
-	areas = np.array([area(labels == k, p[:, k], w) for k in range(p.shape[1])])
+		return float(np.mean([area(y[:, k], p[:, k], w) for k in range(p.shape[1])]))
+
+	codes = _codes(y, p)
+	areas = np.array([area(codes == k, p[:, k], w) for k in range(p.shape[1])])
 	if not weighted:
 		return float(areas.mean())
 
-	shares = np.bincount(labels, w, minlength=p.shape[1])
+	shares = np.bincount(codes, w, minlength=p.shape[1])
 
 	return float(shares @ areas / shares.sum())
 

@@ -2,9 +2,9 @@
 
 import numpy as np
 
-from minisk._core.numeric import logsumexp
+from minisk._core.numeric import logit, logsumexp
 from minisk._core.parameters import check_choice
-from minisk.extra.catboost._loss_traits import MULTILABEL
+from minisk.extra.catboost._settings.loss_traits import MULTILABEL
 
 PREDICTION_TYPES = (
 	"Class",
@@ -54,7 +54,7 @@ def chances(raw: np.ndarray, loss: str | None) -> np.ndarray:
 def raw_border(threshold: float) -> float:
 	"""Raw score at which the probability reaches the ``threshold``."""
 	with np.errstate(divide="ignore"):
-		return float(np.log(threshold) - np.log1p(-threshold))
+		return float(logit(np.asarray(threshold)))
 
 
 def _classes(

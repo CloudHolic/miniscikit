@@ -6,10 +6,10 @@ from minisk._optimize.minimum import Minimum
 from minisk._optimize.subgradient import subgradient_sizes
 from minisk.svm._interval_problem import IntervalProblem
 
-_BLOCK_SIZE = 256
-_MIN_CURVATURE = 1e-12
-_MAX_HALVINGS = 20
-_SUFFICIENT_DECREASE = 0.01
+BLOCK_SIZE = 256
+MIN_CURVATURE = 1e-12
+MAX_HALVINGS = 20
+SUFFICIENT_DECREASE = 0.01
 
 
 def descend_sparse(problem: IntervalProblem, *, tol: float, max_iter: int) -> Minimum:
@@ -22,8 +22,8 @@ def descend_sparse(problem: IntervalProblem, *, tol: float, max_iter: int) -> Mi
 
 	for n_iter in range(1, max_iter + 1):
 		total = 0.0
-		for begin in range(0, len(columns), _BLOCK_SIZE):
-			block = slice(begin, begin + _BLOCK_SIZE)
+		for begin in range(0, len(columns), BLOCK_SIZE):
+			block = slice(begin, begin + BLOCK_SIZE)
 			slopes = 2 * columns[block] @ (problem.penalties * excess)
 			violations = subgradient_sizes(slopes, x[block], 1.0)
 			total += float(violations.sum())
@@ -44,18 +44,18 @@ def _descend(
 	"""New value of one coefficient, with the raw values and the excess that follow from it."""
 	slope = 2 * float((problem.penalties * excess) @ column)
 	outside = np.where(excess != 0, column, 0)
-	curvature = max(2 * float(problem.penalties @ outside**2), _MIN_CURVATURE)
+	curvature = max(2 * float(problem.penalties @ outside**2), MIN_CURVATURE)
 	change = _newton_change(old, slope, curvature)
 
 	loss = float(problem.penalties @ excess**2)
 	# Close to the minimum the decrease is lost in the rounding of the loss.
 	rounding = 16 * np.finfo(np.float64).eps * max(loss, 1.0)
-	for _ in range(_MAX_HALVINGS):
+	for _ in range(MAX_HALVINGS):
 		moved = raw + change * column
 		reached = problem.excess(moved)
 		absolute = abs(old + change) - abs(old)
 		increase = float(problem.penalties @ reached**2) - loss + absolute
-		if increase <= _SUFFICIENT_DECREASE * (slope * change + absolute) + rounding:
+		if increase <= SUFFICIENT_DECREASE * (slope * change + absolute) + rounding:
 			return old + change, moved, reached
 		change /= 2
 

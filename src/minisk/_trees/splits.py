@@ -5,12 +5,15 @@ from functools import partial
 
 import numpy as np
 
-from minisk._trees.candidates import CandidateSplits
+from minisk._trees.candidates import CandidateSplits, MissingSide
 from minisk._trees.growth import FeatureBests, Split
 from minisk._trees.monotonic import Bounds
 from minisk._trees.structure import N_CATEGORIES
 
 BATCH_SIZE = 2**20
+
+# Order in which the measures give the sides of the candidates.
+MISSING_SIDES = (MissingSide.RIGHT, MissingSide.LEFT, MissingSide.ALONE)
 
 
 class SortedSplits(CandidateSplits):
@@ -134,7 +137,6 @@ class SortedSplits(CandidateSplits):
 		n_ahead = np.arange(1, n_rows)[:, np.newaxis]
 		directions = self.directions[features]
 
-		# The missing values go right, go left, or go right alone.
 		counts = [
 			(n_ahead, n_rows - n_ahead, boundary),
 			(n_ahead + n_missing, n_present - n_ahead, boundary & has_missing),
@@ -154,15 +156,16 @@ class SortedSplits(CandidateSplits):
 		scores, candidates = self._best_candidates(gains, features)
 
 		def found(column: int) -> tuple[float, float, bool]:
-			kind, position = divmod(int(candidates[column]), n_rows - 1)
-			if kind == 2:
+			section, position = divmod(int(candidates[column]), n_rows - 1)
+			side = MISSING_SIDES[section]
+			if side is MissingSide.ALONE:
 				# With NaN alone on the right every value goes left, as if the next one were inf.
 				return float(values[n_present[column] - 1, column]), np.inf, False
 
 			low, high = float(values[position, column]), float(values[position + 1, column])
 			n_left = position + 1
 			missing_go_to_left = (
-				kind == 1
+				side is MissingSide.LEFT
 				if has_missing[column]
 				else self.rules.missing_go_to_left(int(features[column]), n_left, n_rows - n_left)
 			)

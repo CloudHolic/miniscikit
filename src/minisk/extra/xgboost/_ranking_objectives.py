@@ -8,7 +8,12 @@ from minisk._ranking.gains import discounts, ideal_gains
 from minisk._ranking.lambdas import damping, pair_slopes, row_slopes, scaled_by_gaps
 from minisk._ranking.pairs import Pairs, random_pairs, top_pairs
 from minisk._ranking.swaps import gain_changes, precision_changes
-from minisk.extra.xgboost._data import QueryGroups, as_gains, as_ranking_scores, check_relevance
+from minisk.extra.xgboost._group_data import (
+	QueryGroups,
+	as_gains,
+	as_ranking_scores,
+	check_relevance,
+)
 from minisk.extra.xgboost._objectives import MIN_HESSIAN, RANKING, Objective, XGBObjective
 from minisk.extra.xgboost._parameters import XGBParams
 

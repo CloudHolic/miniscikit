@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from minisk._core.caller import warn_caller
 from minisk._core.inputs import as_integer
@@ -63,6 +64,25 @@ def most_likely_kernel(
 	_warn_near_bounds(best)
 
 	return best, -float(value)
+
+
+def kernel_at(kernel: Kernel, theta: ArrayLike, *, clone: bool) -> Kernel:
+	"""The kernel with the given ``theta``, which is a copy if ``clone`` is True."""
+	if clone:
+		return kernel.clone_with_theta(theta)
+	kernel.theta = theta
+
+	return kernel
+
+
+def covariance_of(
+	kernel: Kernel, samples: np.ndarray, *, eval_gradient: bool
+) -> tuple[np.ndarray, np.ndarray]:
+	"""Kernels between the samples and their derivatives by theta, which are empty if not asked."""
+	if eval_gradient:
+		return kernel(samples, eval_gradient=True)
+
+	return kernel(samples), np.empty((0, 0, 0))
 
 
 def _minimize(

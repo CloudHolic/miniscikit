@@ -50,7 +50,7 @@ class Problem(ABC):
 
 	@abstractmethod
 	def update(self, j: int) -> tuple[float, float]:
-		"""Minimize over the coefficients of a feature, and return their change and their size."""
+		"""Change and size of the coefficients of a feature after minimizing over them."""
 
 	@abstractmethod
 	def _products(self) -> tuple[np.ndarray, float, float]:
@@ -94,7 +94,7 @@ class Problem(ABC):
 
 class _SingleTarget(Problem):
 	def update(self, j: int) -> tuple[float, float]:
-		"""Minimize over the coefficient of a feature, and return its change and its size."""
+		"""Change and size of the coefficient of a feature after minimizing over it."""
 		old, square = float(self.coefficients[j]), float(self._squares[j])
 		correlation = self._correlation(j) + square * old
 		if self._positive:
@@ -189,7 +189,7 @@ class JointProblem(Problem):
 		self._residual = y - x @ self.coefficients
 
 	def update(self, j: int) -> tuple[float, float]:
-		"""Minimize over the coefficients of a feature, and return their change and their size."""
+		"""Change and size of the coefficients of a feature after minimizing over them."""
 		old, square = self.coefficients[j].copy(), float(self._squares[j])
 		correlation = self._rows[j] @ self._residual + square * old
 		length = float(np.linalg.norm(correlation))

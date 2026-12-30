@@ -2,13 +2,13 @@
 
 import numpy as np
 
-_BLOCK = 64
+BLOCK = 64
 
 
 def solve_lower(lower: np.ndarray, right: np.ndarray) -> np.ndarray:
 	"""Solution ``x`` of ``lower @ x = right`` for one or more columns."""
 	size = len(lower)
-	if size <= _BLOCK:
+	if size <= BLOCK:
 		return np.linalg.solve(lower, right)
 
 	# Halving leaves almost all of the work to matrix products.
@@ -33,7 +33,7 @@ def solve_factored(lower: np.ndarray, right: np.ndarray) -> np.ndarray:
 def invert_lower(lower: np.ndarray) -> np.ndarray:
 	"""Inverse of a lower triangular matrix, which is lower triangular too."""
 	size = len(lower)
-	if size <= _BLOCK:
+	if size <= BLOCK:
 		return np.tril(np.linalg.inv(lower))
 
 	half = size // 2

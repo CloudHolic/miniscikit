@@ -2,19 +2,60 @@
 
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 
 import numpy as np
 
 from minisk._ranking.gains import average_precisions, discounted_gains, ideal_gains
 from minisk._ranking.pairs import top_pairs
-from minisk.extra.xgboost._data import QueryGroups, as_gains, check_relevance
-from minisk.extra.xgboost._metrics import interpolated_areas
+from minisk.extra.xgboost._group_data import (
+	QueryGroups,
+	as_gains,
+	as_ranking_scores,
+	check_relevance,
+)
+from minisk.extra.xgboost._metrics import UserMetric, interpolated_areas
 
 type RankingMetric = Callable[[np.ndarray, np.ndarray, QueryGroups], float]
 
 LISTS = ("ndcg", "map", "pre")
 AREAS = ("auc", "aucpr")
+
+
+@dataclass(frozen=True)
+class NamedRankingMetric:
+	"""Metric of the ranking in each group with the same uses as a ``NamedMetric``."""
+
+	name: str
+	function: RankingMetric
+	maximize: bool
+
+	def value(
+		self,
+		targets: np.ndarray,
+		predictions: np.ndarray,
+		weights: np.ndarray,
+		query: QueryGroups | None,
+	) -> float:
+		"""Value of the metric for these ``predictions``."""
+		if query is None:
+			raise ValueError(f"Metric {self.name!r} needs groups")
+
+		return self.function(targets[:, 0], as_ranking_scores(predictions), query)
+
+
+def user_ranking_metric(function: UserMetric) -> RankingMetric:
+	"""Mean of the user's ``function`` over the groups by their sizes, 1 for a single sample."""
+
+	def metric(labels: np.ndarray, scores: np.ndarray, query: QueryGroups) -> float:
+		sizes, starts = query.groups.sizes, query.groups.starts[1:]
+		parts = zip(np.split(labels, starts), np.split(scores, starts), strict=True)
+		values = [1.0 if len(y) == 1 else float(function(y, p)) for y, p in parts]
+
+		return float(sizes @ values / sizes.sum())
+
+	return metric
 
 
 def ranking_metric_for(name: str, *, exponential_gain: bool) -> RankingMetric | None:

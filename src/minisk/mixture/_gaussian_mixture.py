@@ -12,7 +12,8 @@ from minisk._core.inputs import as_flag, as_integer, as_matrix, as_real, as_shap
 from minisk._core.numeric import logsumexp, softmax
 from minisk._core.parameters import check_choice, check_enough_samples, check_probabilities
 from minisk._core.random import Seed, as_generator
-from minisk._gaussian.covariances import COVARIANCE_FORMS, CovarianceForm
+from minisk._gaussian.covariances import CovarianceForm, covariance_form
+from minisk._gaussian.sampling import gaussian_samples
 from minisk.exceptions import ConvergenceWarning
 from minisk.mixture._expectation_maximization import (
 	Mixture,
@@ -75,7 +76,7 @@ class GaussianMixture(Estimator):
 		n_init = as_integer("n_init", self.n_init, low=1)
 		warm_start = as_flag("warm_start", self.warm_start)
 		check_choice("init_params", self.init_params, INITIALIZATIONS)
-		form = self._form()
+		form = covariance_form(self.covariance_type)
 		rng = as_generator(self.random_state)
 
 		x = as_matrix(x)
@@ -138,12 +139,13 @@ class GaussianMixture(Estimator):
 		components = np.repeat(
 			np.arange(len(weights)), rng.multinomial(n_samples, weights / weights.sum())
 		)
-		matrices = self._form().matrices(self.covariances_, *self.means_.shape)
-		factors = np.linalg.cholesky(matrices.astype(np.float64))
-		noise = rng.standard_normal((n_samples, self.n_features_in_))
-		samples = self.means_[components] + np.einsum("nij,nj->ni", factors[components], noise)
+		matrices = covariance_form(self.covariance_type).matrices(
+			self.covariances_, *self.means_.shape
+		)
 
-		return samples, components
+		return gaussian_samples(
+			self.means_, matrices.astype(np.float64), components, rng
+		), components
 
 	def aic(self, x: ArrayLike) -> float:
 		"""Akaike information criterion on the samples, where lower is better."""
@@ -158,15 +160,10 @@ class GaussianMixture(Estimator):
 
 		return penalty - 2 * float(log_densities.sum())
 
-	def _form(self) -> CovarianceForm:
-		check_choice("covariance_type", self.covariance_type, COVARIANCE_FORMS)
-
-		return COVARIANCE_FORMS[self.covariance_type]
-
 	def _log_joint(self, x: ArrayLike) -> np.ndarray:
 		x = self._as_new_samples(x)
 		mixture = Mixture(
-			self._form(),
+			covariance_form(self.covariance_type),
 			self.weights_,
 			self.means_,
 			self.covariances_,
@@ -177,7 +174,7 @@ class GaussianMixture(Estimator):
 
 	def _n_parameters(self) -> int:
 		n_components, n_features = self.means_.shape
-		n_covariances = self._form().n_parameters(n_components, n_features)
+		n_covariances = covariance_form(self.covariance_type).n_parameters(n_components, n_features)
 
 		return n_components - 1 + n_components * n_features + n_covariances
 
@@ -185,16 +182,15 @@ class GaussianMixture(Estimator):
 		self, form: CovarianceForm, n_components: int, n_features: int
 	) -> tuple[np.ndarray | None, np.ndarray | None, np.ndarray | None]:
 		weights = means = covariances = None
-		dtype = np.dtype(np.float64)
 
 		if self.weights_init is not None:
-			weights = as_shaped("weights_init", self.weights_init, (n_components,), dtype)
+			weights = as_shaped("weights_init", self.weights_init, (n_components,))
 			check_probabilities("weights_init", weights)
 		if self.means_init is not None:
-			means = as_shaped("means_init", self.means_init, (n_components, n_features), dtype)
+			means = as_shaped("means_init", self.means_init, (n_components, n_features))
 		if self.precisions_init is not None:
 			shape = form.shape(n_components, n_features)
-			precisions = as_shaped("precisions_init", self.precisions_init, shape, dtype)
+			precisions = as_shaped("precisions_init", self.precisions_init, shape)
 			form.check("precisions_init", precisions)
 			covariances = form.inverses(precisions)
 
@@ -219,10 +215,9 @@ class GaussianMixture(Estimator):
 		return mixture_of(form, weights, means, covariances)
 
 	def _reached(self, form: CovarianceForm, n_components: int, n_features: int) -> Mixture:
-		dtype = np.dtype(np.float64)
-		means = as_shaped("means_", self.means_, (n_components, n_features), dtype)
+		means = as_shaped("means_", self.means_, (n_components, n_features))
 		shape = form.shape(n_components, n_features)
-		covariances = as_shaped("covariances_", self.covariances_, shape, dtype)
+		covariances = as_shaped("covariances_", self.covariances_, shape)
 
 		return mixture_of(form, self.weights_, means, covariances)
 

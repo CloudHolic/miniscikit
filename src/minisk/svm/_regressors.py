@@ -27,6 +27,7 @@ class KernelRegressor(KernelMachine, Regressor, ABC):
 		rows = np.flatnonzero(weights)
 		problem = self._problem(targets[rows], weights[rows])
 		self.n_iter_ = self._fit_together(training, rows, problem)
+		self._warn_unless_converged()
 
 		return self
 

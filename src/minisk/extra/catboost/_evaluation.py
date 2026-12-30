@@ -9,7 +9,7 @@ from numpy.typing import ArrayLike
 from minisk.extra.catboost._data import TrainingData, as_samples, as_table, training_data
 from minisk.extra.catboost._group_data import as_groups
 from minisk.extra.catboost._labels import Labels
-from minisk.extra.catboost._metrics import Metrics
+from minisk.extra.catboost._metrics.metric import Metrics
 from minisk.extra.catboost._parameters import CatBoostParams
 from minisk.extra.catboost._target_rows import GroupData, TargetRows
 

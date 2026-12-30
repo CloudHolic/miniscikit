@@ -1,27 +1,28 @@
 """Metrics recorded on the evaluation sets after each round, and early stopping."""
 
-import inspect
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk.extra.xgboost._data import (
-	Categories,
-	QueryGroups,
-	as_margins,
-	as_ranking_scores,
-	as_sample_weights,
-	as_samples,
-	as_target_columns,
-	squeezed,
+from minisk.extra.xgboost._categories import Categories
+from minisk.extra.xgboost._data import as_margins, as_sample_weights, as_samples, as_target_columns
+from minisk.extra.xgboost._group_data import QueryGroups
+from minisk.extra.xgboost._metrics import (
+	MAXIMIZED,
+	NamedMetric,
+	UserMetric,
+	metric_for,
+	user_metric,
 )
-from minisk.extra.xgboost._metrics import MAXIMIZED, Metric, metric_for
-from minisk.extra.xgboost._ranking_metrics import RankingMetric, ranking_metric_for
+from minisk.extra.xgboost._ranking_metrics import (
+	NamedRankingMetric,
+	ranking_metric_for,
+	user_ranking_metric,
+)
 
-type UserMetric = Callable[..., float]
 type EvalSet = Sequence[tuple[ArrayLike, ArrayLike]]
 type EvalMetric = str | UserMetric | Sequence[str | UserMetric] | None
 type GivenSet = tuple[
@@ -38,50 +39,6 @@ class EvaluationSet:
 	weights: np.ndarray
 	margins: np.ndarray
 	query: QueryGroups | None
-
-
-@dataclass(frozen=True)
-class NamedMetric:
-	"""Metric recorded under ``name``, and whether a larger value is better."""
-
-	name: str
-	function: Metric
-	maximize: bool
-
-	def value(
-		self,
-		targets: np.ndarray,
-		predictions: np.ndarray,
-		weights: np.ndarray,
-		query: QueryGroups | None,
-	) -> float:
-		"""Value of the metric for these ``predictions``."""
-		if query is not None and query.weighted:
-			raise ValueError("Row-wise metric does not support query group weights.")
-
-		return self.function(targets, predictions, weights)
-
-
-@dataclass(frozen=True)
-class NamedRankingMetric:
-	"""Metric of the ranking in each group with the same uses as a ``NamedMetric``."""
-
-	name: str
-	function: RankingMetric
-	maximize: bool
-
-	def value(
-		self,
-		targets: np.ndarray,
-		predictions: np.ndarray,
-		weights: np.ndarray,
-		query: QueryGroups | None,
-	) -> float:
-		"""Value of the metric for these ``predictions``."""
-		if query is None:
-			raise ValueError(f"Metric {self.name!r} needs groups")
-
-		return self.function(targets[:, 0], as_ranking_scores(predictions), query)
 
 
 class Evaluation:
@@ -162,9 +119,9 @@ def evaluation_metrics(
 		if not isinstance(metric, str):
 			name = getattr(metric, "__name__", type(metric).__name__)
 			found.append(
-				NamedRankingMetric(name, _user_ranking_metric(metric), False)
+				NamedRankingMetric(name, user_ranking_metric(metric), False)
 				if ranks
-				else NamedMetric(name, _user_metric(metric), False)
+				else NamedMetric(name, user_metric(metric), False)
 			)
 
 	return found
@@ -197,48 +154,30 @@ def paired_eval_sets(
 
 
 def evaluation_sets(
-	given: list[GivenSet], categories: Categories, missing: float, base: np.ndarray
+	given: list[GivenSet],
+	categories: Categories,
+	missing: float,
+	base: np.ndarray,
+	n_targets: int,
 ) -> list[EvaluationSet]:
 	"""Evaluation sets as the training reads them, whose raw scores start from ``base``."""
 	sets = []
 	for x, targets, sample_weight, base_margin, query in given:
-		samples = categories.encode(as_samples(x, missing, fitting=False))
+		samples = as_samples(x, missing, fitting=False)
 		if samples.shape[1] != len(categories.counts):
 			raise ValueError(
 				f"Feature shape mismatch, expected: {len(categories.counts)}, "
 				f"got {samples.shape[1]}"
 			)
+		if targets.shape[1] != n_targets:
+			raise ValueError(
+				f"The targets in eval_set have {targets.shape[1]} columns, but y has {n_targets}"
+			)
 
+		samples = categories.encode(samples)
 		weights = as_sample_weights(sample_weight, len(samples))
 		margins = as_margins(base_margin, len(samples), len(base))
 		margins = np.tile(base, (len(samples), 1)) if margins is None else margins
 		sets.append(EvaluationSet(samples, targets, weights, margins, query))
 
 	return sets
-
-
-def _user_metric(function: UserMetric) -> Metric:
-	"""Metric that calls the user's ``function`` with labels and predictions of one output as 1D."""
-	weighted = "sample_weight" in inspect.signature(function).parameters
-
-	def metric(targets: np.ndarray, predictions: np.ndarray, weights: np.ndarray) -> float:
-		labels, predicted = squeezed(targets), squeezed(predictions)
-		if weighted:
-			return float(function(labels, predicted, sample_weight=weights))
-
-		return float(function(labels, predicted))
-
-	return metric
-
-
-def _user_ranking_metric(function: UserMetric) -> RankingMetric:
-	"""Mean of the user's ``function`` over the groups by their sizes, 1 for a single sample."""
-
-	def metric(labels: np.ndarray, scores: np.ndarray, query: QueryGroups) -> float:
-		sizes, starts = query.groups.sizes, query.groups.starts[1:]
-		parts = zip(np.split(labels, starts), np.split(scores, starts), strict=True)
-		values = [1.0 if len(y) == 1 else float(function(y, p)) for y, p in parts]
-
-		return float(sizes @ values / sizes.sum())
-
-	return metric

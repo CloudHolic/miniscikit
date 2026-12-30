@@ -4,7 +4,7 @@ import numpy as np
 
 from minisk.extra.catboost._borders import select_borders
 from minisk.extra.catboost._data import Samples
-from minisk.extra.catboost._feature_settings import BorderRule
+from minisk.extra.catboost._settings.feature_settings import BorderRule
 
 BORDER_SAMPLE = 200000
 LARGEST = np.finfo(np.float32).max

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from minisk._core.parameters import check_at_least
+from minisk._core.inputs import as_integer, as_real, as_whole_numbers
 from minisk._core.random import Seed, as_generator
 
 
@@ -13,14 +13,14 @@ def make_moons(
 	noise: float | None = None,
 	random_state: Seed = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-	"""Place samples on 2 interleaving half circles, returning them with their moon labels."""
+	"""Samples on 2 interleaving half circles, with their moon labels."""
 	rng = as_generator(random_state)
 
-	if isinstance(n_samples, int | np.integer):
-		check_at_least(1, n_samples=n_samples)
-		sizes = [n_samples // 2, n_samples - n_samples // 2]
+	if np.ndim(n_samples) == 0:
+		total = as_integer("n_samples", n_samples, low=1)
+		sizes = [total // 2, total - total // 2]
 	else:
-		sizes = list(n_samples)
+		sizes = as_whole_numbers("n_samples", n_samples, low=0).astype(np.intp).tolist()
 		if len(sizes) != 2:
 			raise ValueError(f"n_samples must have the sizes of 2 moons, got {len(sizes)}")
 
@@ -33,7 +33,7 @@ def make_moons(
 		order = rng.permutation(len(samples))
 		samples, labels = samples[order], labels[order]
 	if noise is not None:
-		check_at_least(0, noise=noise)
-		samples += rng.normal(scale=noise, size=samples.shape)
+		scale = as_real("noise", noise, low=0)
+		samples += rng.normal(scale=scale, size=samples.shape)
 
 	return samples, labels

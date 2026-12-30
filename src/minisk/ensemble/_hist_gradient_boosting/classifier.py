@@ -1,17 +1,17 @@
 """Gradient Boosting Classifier that splits on bins."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from typing import Any, Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.class_weights import class_sample_weights
-from minisk._core.estimator import ProbabilityClassifier
 from minisk._core.inputs import as_nonnegative_weights
 from minisk._core.labels import as_known_codes, as_single_labels
 from minisk._core.parameters import check_choice
 from minisk._core.random import Seed
+from minisk.ensemble._boosted_trees import BoostedTreesClassifier
 from minisk.ensemble._hist_gradient_boosting.constraints import Interactions
 from minisk.ensemble._hist_gradient_boosting.data import (
 	Samples,
@@ -20,12 +20,14 @@ from minisk.ensemble._hist_gradient_boosting.data import (
 )
 from minisk.ensemble._hist_gradient_boosting.model import HistGradientBoosting, Scoring
 from minisk.ensemble._hist_gradient_boosting.objectives import BinaryObjective, MulticlassObjective
+from minisk.ensemble._warm_start import check_classes
 
 
-class HistGradientBoostingClassifier(ProbabilityClassifier, HistGradientBoosting):
+class HistGradientBoostingClassifier(BoostedTreesClassifier, HistGradientBoosting):
 	"""Gradient Boosting Classifier that splits on bins."""
 
 	_default_scoring = "accuracy"
+	_zero_is_second = False
 
 	def __init__(
 		self,
@@ -92,8 +94,8 @@ class HistGradientBoostingClassifier(ProbabilityClassifier, HistGradientBoosting
 			weights = class_weights if weights is None else weights * class_weights
 		if weights is not None and len(np.unique(codes[weights > 0])) < 2:
 			raise ValueError("At least 2 classes must have samples with a positive weight")
-		if self._continues() and not np.array_equal(classes, self.classes_):
-			raise ValueError(f"warm_start needs the classes of the last fit, {self.classes_}")
+		if self._continues():
+			check_classes([classes], self.classes_)
 
 		def as_codes(values: ArrayLike, n_samples: int) -> np.ndarray:
 			return as_known_codes(values, classes, n_samples).astype(np.float64)
@@ -101,51 +103,12 @@ class HistGradientBoostingClassifier(ProbabilityClassifier, HistGradientBoosting
 		given = as_validation_samples(x_val, y_val, sample_weight_val, x.shape[1], as_codes)
 		n_classes = len(classes)
 		objective = BinaryObjective() if n_classes == 2 else MulticlassObjective(n_classes)
-		self.classes_ = classes
-		self._fit(Samples(x, codes.astype(np.float64), weights), given, objective, stratified=True)
+		data = Samples(x, codes.astype(np.float64), weights)
+		with self._restored_on_error():
+			self.classes_ = classes
+			self._fit(data, given, objective, stratified=True)
 
 		return self
 
-	def decision_function(self, x: ArrayLike) -> np.ndarray:
-		"""Raw score of each class, or of the second class alone if there are 2."""
-		return _decisions(self._raw(x))
-
-	def staged_decision_function(self, x: ArrayLike) -> Iterator[np.ndarray]:
-		"""Raw scores after each round."""
-		for raw in self._staged_raw(x):
-			yield _decisions(raw)
-
-	def predict(self, x: ArrayLike) -> np.ndarray:
-		"""Most probable class of each sample."""
-		return self._predicted(self._raw(x))
-
-	def staged_predict(self, x: ArrayLike) -> Iterator[np.ndarray]:
-		"""Most probable classes after each round."""
-		for raw in self._staged_raw(x):
-			yield self._predicted(raw)
-
-	def predict_proba(self, x: ArrayLike) -> np.ndarray:
-		"""Probability of each class."""
-		return self._probabilities(self._raw(x))
-
-	def staged_predict_proba(self, x: ArrayLike) -> Iterator[np.ndarray]:
-		"""Probabilities of the classes after each round."""
-		for raw in self._staged_raw(x):
-			yield self._probabilities(raw)
-
 	def _truth(self, y: np.ndarray) -> np.ndarray:
 		return self.classes_[y.astype(np.intp)]
-
-	def _predicted(self, raw: np.ndarray) -> np.ndarray:
-		return self.classes_[
-			raw.argmax(axis=1) if raw.shape[1] > 1 else (raw[:, 0] > 0).astype(np.intp)
-		]
-
-	def _probabilities(self, raw: np.ndarray) -> np.ndarray:
-		predicted = self._objective.loss.inverse_link(raw)
-
-		return predicted if raw.shape[1] > 1 else np.hstack([1 - predicted, predicted])
-
-
-def _decisions(raw: np.ndarray) -> np.ndarray:
-	return raw[:, 0] if raw.shape[1] == 1 else raw

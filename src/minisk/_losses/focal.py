@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from minisk._core.inputs import as_real
 from minisk._core.numeric import sigmoid
 from minisk._losses.links import LogitLink
 from minisk._losses.loss import sample_sums
@@ -11,13 +12,8 @@ class Focal(LogitLink):
 	"""Logistic loss of targets 0 and 1 that fades as the chance of the target grows."""
 
 	def __init__(self, alpha: float, gamma: float) -> None:
-		if not 0 < alpha < 1:
-			raise ValueError(f"alpha must be strictly between 0 and 1, got {alpha}")
-		if not (np.isfinite(gamma) and gamma > 0):
-			raise ValueError(f"gamma must be positive and finite, got {gamma}")
-
-		self.alpha = float(alpha)
-		self.gamma = float(gamma)
+		self.alpha = as_real("alpha", alpha, low=0, high=1, open_low=True, open_high=True)
+		self.gamma = as_real("gamma", gamma, low=0, open_low=True)
 
 	def loss(self, y_true: np.ndarray, raw: np.ndarray) -> np.ndarray:
 		"""Loss of each sample, summed over its outputs."""

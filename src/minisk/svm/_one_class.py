@@ -52,6 +52,7 @@ class OneClassSVM(KernelMachine):
 		rows = np.flatnonzero(weights)
 		self.n_iter_ = self._fit_together(training, rows, one_class(weights[rows], nu))
 		self.offset_ = -self.intercept_
+		self._warn_unless_converged()
 
 		return self
 

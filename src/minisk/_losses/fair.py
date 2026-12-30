@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from minisk._core.inputs import as_real
 from minisk._losses.links import IdentityLink
 from minisk._losses.loss import sample_sums
 
@@ -10,10 +11,7 @@ class Fair(IdentityLink):
 	"""Loss that is quadratic near the target and grows like ``c`` times the distance far away."""
 
 	def __init__(self, c: float) -> None:
-		if not (np.isfinite(c) and c > 0):
-			raise ValueError(f"c must be positive and finite, got {c}")
-
-		self.c = float(c)
+		self.c = as_real("c", c, low=0, open_low=True)
 
 	def loss(self, y_true: np.ndarray, raw: np.ndarray) -> np.ndarray:
 		"""Loss of each sample, summed over its outputs."""

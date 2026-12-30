@@ -1,6 +1,5 @@
 """LightGBM ranker."""
 
-import warnings
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Self
@@ -8,6 +7,7 @@ from typing import Self
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.caller import warn_caller
 from minisk._core.class_weights import class_sample_weights
 from minisk._ranking.groups import Groups
 from minisk.extra.lightgbm._data import (
@@ -64,10 +64,9 @@ class LGBMRanker(LGBMBase):
 
 		overriding = [name for name in ALIASES["eval_at"] if self.kwargs.get(name) is not None]
 		for name in overriding:
-			warnings.warn(
+			warn_caller(
 				f"Found '{name}' in params. Will use it instead of 'eval_at' argument",
 				UserWarning,
-				stacklevel=2,
 			)
 
 		eval_sets = evaluation_sets(

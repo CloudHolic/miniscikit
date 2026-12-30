@@ -77,7 +77,9 @@ class GradientBoostingRegressor(Regressor, GradientBoosting):
 		"""Add trees one by one, each fitted to the negative gradients of the loss so far."""
 		x = as_matrix(x)
 		targets = as_vector(as_flat(y), len(x))
-		self._fit(x, targets, sample_weight, monitor, self._as_objective(), stratified=False)
+		objective = self._as_objective()
+		with self._restored_on_error():
+			self._fit(x, targets, sample_weight, monitor, objective, stratified=False)
 
 		return self
 

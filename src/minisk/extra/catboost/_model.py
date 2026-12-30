@@ -24,19 +24,23 @@ from minisk.extra.catboost._data import (
 	categorical_indices,
 	training_data,
 )
-from minisk.extra.catboost._descriptions import Description
 from minisk.extra.catboost._evaluation import EvalSets, evaluation_pairs, evaluation_sets
-from minisk.extra.catboost._explanations import Data, ImportanceArguments, feature_importance
+from minisk.extra.catboost._explanations.explanation import (
+	Data,
+	ImportanceArguments,
+	feature_importance,
+)
+from minisk.extra.catboost._explanations.importance import EFstrType
+from minisk.extra.catboost._explanations.shap import EShapCalcType
 from minisk.extra.catboost._fitted import Fitted
 from minisk.extra.catboost._group_data import GroupArguments, eval_group_ids, group_data
 from minisk.extra.catboost._holdout import held_rows
-from minisk.extra.catboost._importance import EFstrType
-from minisk.extra.catboost._label_pairs import with_pairs
 from minisk.extra.catboost._labels import Labels
-from minisk.extra.catboost._loss_traits import PROBABILITY, is_ranking
-from minisk.extra.catboost._metric_traits import Task
-from minisk.extra.catboost._metrics import metrics_for
-from minisk.extra.catboost._objectives import Objective, check_targets, objective_for
+from minisk.extra.catboost._metrics.metric import metrics_for
+from minisk.extra.catboost._metrics.traits import Task, loss_metric
+from minisk.extra.catboost._objectives.label_pairs import with_pairs
+from minisk.extra.catboost._objectives.objective import Objective, check_targets, objective_for
+from minisk.extra.catboost._objectives.ranking import ranking_objective_for
 from minisk.extra.catboost._parameters import (
 	DataKind,
 	HoldOut,
@@ -46,9 +50,8 @@ from minisk.extra.catboost._parameters import (
 	with_fit_settings,
 )
 from minisk.extra.catboost._predictions import predictions
-from minisk.extra.catboost._ranking_metrics import loss_metric
-from minisk.extra.catboost._ranking_objectives import ranking_objective_for
-from minisk.extra.catboost._shap import EShapCalcType
+from minisk.extra.catboost._settings.descriptions import Description
+from minisk.extra.catboost._settings.loss_traits import PROBABILITY, is_ranking
 from minisk.extra.catboost._target_rows import TargetRows
 from minisk.extra.catboost._training import train
 from minisk.extra.catboost._uncertainty import ensemble_predictions
@@ -268,14 +271,8 @@ class CatBoostBase(Estimator):
 
 	def shrink(self, ntree_end: int, ntree_start: int = 0) -> None:
 		"""Keep only the trees in ``[ntree_start, ntree_end)``."""
-		model = self._checked().model
-		start, stop = as_integer("ntree_start", ntree_start), as_integer("ntree_end", ntree_end)
-		if not 0 <= start < stop <= model.ensemble.n_rounds:
-			raise ValueError(
-				f"Empty or invalid tree range [{start}, {stop}) of {model.ensemble.n_rounds} trees"
-			)
-
-		model.keep(start, stop)
+		fitted = self._checked()
+		fitted.model.keep(*fitted.checked_range(ntree_start, ntree_end))
 
 	def calc_leaf_indexes(
 		self, data: ArrayLike, ntree_start: int = 0, ntree_end: int = 0
@@ -406,9 +403,26 @@ class CatBoostBase(Estimator):
 		if held.fraction:
 			chosen = held_rows(held, data.targets, _strata(labels))
 			data, others = data.rows(~chosen), {"validation": data.rows(chosen)}
-		rng = np.random.default_rng(held.random_seed)
-		data, others = _with_targets(lambda rows: objective.prepared(rows, rng), data, others)
 
+		rng = np.random.default_rng(held.random_seed)
+		self._train(given, labels, objective, data, others, rng, weighted=weighted)
+
+		return self
+
+	def _train(
+		self,
+		given: Mapping[str, Any],
+		labels: Labels,
+		objective: Objective,
+		data: TrainingData,
+		others: dict[str, TrainingData],
+		rng: np.random.Generator,
+		*,
+		weighted: bool,
+	) -> None:
+		"""Keep the model of the ``data``, with the ``others`` to evaluate it."""
+		has_pairs = data.targets.pairs is not None
+		data, others = _with_targets(lambda rows: objective.prepared(rows, rng), data, others)
 		task = Task(
 			labels.loss,
 			_measure(labels.loss, [part.targets for part in (data, *others.values())]),
@@ -423,22 +437,22 @@ class CatBoostBase(Estimator):
 		if limit is not None:
 			data, others = _with_targets(lambda rows: with_pairs(rows, limit, rng), data, others)
 
-		first = next(iter(others.values()), None)
+		samples, first = data.samples, next(iter(others.values()), None)
 		kind = DataKind(
-			n_rows=len(data.samples),
+			n_rows=len(samples),
 			categorical=samples.categorical,
-			has_baseline=baseline is not None,
+			has_baseline=data.baseline is not None,
 			has_eval=first is not None,
 			eval_varies=first is not None and not _is_constant(first.targets.y).all(),
-			has_groups=grouped.groups is not None,
+			has_groups=task.has_groups,
 		)
 		params = resolve(given, labels.loss, kind)
 		# Given pairs tell what to learn even if the labels do not.
-		taught_by_pairs = objective.reads_pairs and grouped.pairs is not None
+		taught_by_pairs = objective.reads_pairs and has_pairs
 		_check_labels(labels, data, varied=not taught_by_pairs and not params.allow_const_label)
 
-		self.n_features_in_ = samples.n_features
 		result = train(data, others, params, objective, metrics)
+		self.n_features_in_ = samples.n_features
 		self._fitted = Fitted(
 			result.model,
 			params,
@@ -447,7 +461,7 @@ class CatBoostBase(Estimator):
 			labels.convert,
 			labels.classes,
 			labels.multipliers,
-			categorical,
+			tuple(samples.categories),
 			samples.n_features,
 			given,
 			result.history,
@@ -455,8 +469,6 @@ class CatBoostBase(Estimator):
 			[str(feature) for feature in range(samples.n_features)],
 			list(range(samples.n_features)),
 		)
-
-		return self
 
 	def _labels(
 		self,
@@ -507,16 +519,9 @@ class CatBoostBase(Estimator):
 		model = self._checked().model
 		samples, one_row = self._checked().new_samples(data)
 		start, stop = self._checked().tree_range(ntree_start, ntree_end)
-		if eval_period < 1:
-			raise ValueError(f"eval_period must be at least 1, got {eval_period}")
-
-		matrix = model.matrix(samples)
-		raw = np.zeros((len(samples), len(model.ensemble.base)))
-		if not start:
-			raw += model.ensemble.base
-		for index in range(start, stop):
-			raw += model.added(index, matrix)
-			if (index + 1 - start) % eval_period == 0 or index + 1 == stop:
+		period = as_integer("eval_period", eval_period, low=1)
+		for index, raw in enumerate(model.staged(samples, start, stop), start=1):
+			if index % period == 0 or index == stop - start:
 				found = self._converted(raw.copy(), prediction_type)
 				yield found[0] if one_row else found
 

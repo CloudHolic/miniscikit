@@ -228,10 +228,10 @@ def training_data(
 	weights: np.ndarray | None,
 	multipliers: np.ndarray | None,
 	baseline: np.ndarray | None,
-	grouped: GroupData | None = None,
+	grouped: GroupData,
 ) -> TrainingData:
 	"""Samples with their targets, and weights that include those of their classes."""
-	if weights is not None and grouped is not None and grouped.weights is not None:
+	if weights is not None and grouped.weights is not None:
 		raise ValueError("Only one of sample_weight and group_weight may be given")
 
 	if weights is None:
@@ -239,16 +239,12 @@ def training_data(
 	if multipliers is not None:
 		weights = weights * multipliers[targets[:, 0].astype(np.intp)]
 
-	if grouped is None:
-		return TrainingData(samples, TargetRows(targets, weights), baseline)
-
-	weighs_groups = grouped.weights is not None
 	rows = TargetRows(
 		targets,
 		weights if grouped.weights is None else grouped.weights,
 		grouped.groups,
 		grouped.pairs,
-		weighs_groups,
+		grouped.weights is not None,
 		grouped.subgroups,
 	)
 

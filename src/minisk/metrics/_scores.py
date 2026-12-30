@@ -7,7 +7,8 @@ from numpy.typing import ArrayLike
 
 from minisk._core.inputs import as_columns, as_vector, as_weights
 from minisk._core.labels import as_labels
-from minisk._core.scores import check_same_shape, matches
+from minisk._core.parameters import check_choice, check_same_shape
+from minisk._core.scores import matches
 
 
 def accuracy_score(
@@ -39,12 +40,11 @@ def mean_squared_error(
 	errors = np.average(squares, axis=0, weights=as_weights(sample_weight, len(squares)))
 
 	if isinstance(multioutput, str):
+		check_choice("multioutput", multioutput, ("raw_values", "uniform_average"))
 		if multioutput == "raw_values":
 			return errors.astype(squares.dtype)
-		if multioutput == "uniform_average":
-			return float(errors.mean())
 
-		raise ValueError(f"Unknown multioutput {multioutput!r}")
+		return float(errors.mean())
 
 	if len(errors) == 1:
 		raise ValueError("Output weights need more than one output")

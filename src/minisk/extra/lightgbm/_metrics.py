@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from minisk._core.inputs import as_single
 from minisk._core.roc import class_pair_areas, ranked_totals, roc_area
 from minisk._core.scores import r2
 from minisk._losses.fair import Fair
@@ -187,7 +188,7 @@ def _log_losses(p: np.ndarray) -> np.ndarray:
 
 def _cross_entropy(y: np.ndarray, p: np.ndarray) -> np.ndarray:
 	# LightGBM takes the complement of the label in single precision.
-	complements = (1 - y).astype(np.float32).astype(np.float64)
+	complements = as_single(1 - y)
 
 	hits, misses = np.maximum(p, SMALLEST_SHARE), np.maximum(1 - p, SMALLEST_SHARE)
 

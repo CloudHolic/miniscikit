@@ -10,10 +10,12 @@ from numpy.typing import ArrayLike
 from minisk._core.inputs import as_integer, as_real
 from minisk._core.parameters import check_choice
 from minisk.extra.catboost._data import as_target_array, as_targets
-from minisk.extra.catboost._descriptions import Description
-from minisk.extra.catboost._loss_traits import MULTICLASS, MULTILABEL, PROBABILITY
+from minisk.extra.catboost._settings.descriptions import Description, name_of
+from minisk.extra.catboost._settings.loss_traits import LOSSES, MULTICLASS, MULTILABEL, PROBABILITY
 
-BINARY = ("Logloss", "Focal")
+BINARY = [
+	name for name, traits in LOSSES.items() if traits.binary_labels and name not in MULTILABEL
+]
 WITH_CLASS_WEIGHTS = ("Logloss", *MULTICLASS)
 
 
@@ -33,7 +35,7 @@ class Labels:
 	@property
 	def loss_name(self) -> str | None:
 		"""Name of the loss, or None if the user defined it."""
-		return self.loss.name if isinstance(self.loss, Description) else None
+		return name_of(self.loss)
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,6 @@ from minisk._core.caller import warn_caller
 from minisk._core.inputs import as_flag, as_integer, as_real
 from minisk._core.parameters import check_choice
 from minisk._core.random import Seed, as_generator
-from minisk._optimize.minimum import Minimum
 from minisk.exceptions import ConvergenceWarning
 from minisk.linear_model._regressor import LinearRegressor
 from minisk.linear_model._ridge_solvers import (
@@ -22,6 +21,9 @@ from minisk.linear_model._ridge_solvers import (
 )
 
 type _Solver = Literal["svd", "cholesky", "lsqr", "sparse_cg", "sag", "saga", "lbfgs"]
+
+# Solvers whose iterations are kept.
+COUNTED_SOLVERS = "lsqr", "sag", "saga"
 
 
 class Ridge(LinearRegressor):
@@ -62,24 +64,20 @@ class Ridge(LinearRegressor):
 		x, targets = data.x, data.y
 		alphas = _penalties(self.alpha, targets.shape[1]).astype(x.dtype)
 
-		n_iter = None
 		match solver:
 			case "cholesky":
-				coefficients = solve_cholesky(x, targets, alphas)
-				if coefficients is None:
+				minima = solve_cholesky(x, targets, alphas)
+				if minima is None:
 					solver = "svd"
-					coefficients = solve_svd(x, targets, alphas)
+					minima = solve_svd(x, targets, alphas)
 			case "svd":
-				coefficients = solve_svd(x, targets, alphas)
+				minima = solve_svd(x, targets, alphas)
 			case "sparse_cg":
-				coefficients = solve_conjugate_gradient(
-					x, targets, alphas, tol=tol, max_iter=max_iter
-				)
+				minima = solve_conjugate_gradient(x, targets, alphas, tol=tol, max_iter=max_iter)
 			case "lsqr":
-				coefficients, n_iter = solve_lsqr(x, targets, alphas, tol=tol, max_iter=max_iter)
+				minima = solve_lsqr(x, targets, alphas, tol=tol, max_iter=max_iter)
 			case "lbfgs":
 				minima = solve_nonnegative(x, targets, alphas, tol=tol, max_iter=max_iter)
-				coefficients = _stacked(minima, solver)
 			case "sag" | "saga":
 				minima = solve_averaged_gradient(
 					x,
@@ -90,11 +88,17 @@ class Ridge(LinearRegressor):
 					max_iter=max_iter,
 					rng=rng,
 				)
-				coefficients = _stacked(minima, solver)
-				n_iter = np.array([minimum.n_iter for minimum in minima])
+		if not all(minimum.converged for minimum in minima):
+			warn_caller(
+				f"The {solver} solver did not converge, try a larger max_iter or tol",
+				ConvergenceWarning,
+			)
 
+		coefficients = np.stack([minimum.x for minimum in minima])
 		self._set_coefficients(data, coefficients.astype(x.dtype), single_output=np.ndim(y) == 1)
-		self.n_iter_ = n_iter
+		self.n_iter_ = None
+		if solver in COUNTED_SOLVERS:
+			self.n_iter_ = np.array([minimum.n_iter for minimum in minima])
 		self.solver_ = solver
 
 		return self
@@ -122,13 +126,3 @@ def _penalties(alpha: ArrayLike, n_targets: int) -> np.ndarray:
 		raise ValueError(f"alpha must be finite and non-negative, got {alpha!r}")
 
 	return np.broadcast_to(alphas, n_targets)
-
-
-def _stacked(minima: list[Minimum], solver: str) -> np.ndarray:
-	if not all(minimum.converged for minimum in minima):
-		warn_caller(
-			f"The {solver} solver did not converge, try a larger max_iter or tol",
-			ConvergenceWarning,
-		)
-
-	return np.stack([minimum.x for minimum in minima])

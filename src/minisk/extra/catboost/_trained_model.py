@@ -1,15 +1,22 @@
 """Model that a training leaves: trees with the columns that they see."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from minisk._boosting.ensemble import TreeEnsemble
 from minisk.extra.catboost._bins import Bins
-from minisk.extra.catboost._columns import Column, Condition, CtrColumn, ModelColumns, NumericColumn
-from minisk.extra.catboost._ctrs import CtrTables
+from minisk.extra.catboost._columns.column import (
+	Column,
+	Condition,
+	CtrColumn,
+	ModelColumns,
+	NumericColumn,
+)
+from minisk.extra.catboost._columns.ctrs import CtrTables
 from minisk.extra.catboost._data import Samples
-from minisk.extra.catboost._model_trees import asked_columns
+from minisk.extra.catboost._model_trees import asked_columns, leaf_numbers
 
 
 @dataclass
@@ -18,7 +25,7 @@ class TrainedModel:
 
 	ensemble: TreeEnsemble
 	columns: ModelColumns
-	ctrs: CtrTables
+	ctr_tables: CtrTables
 	bins: Bins
 	# Nodes that are the leaves of each tree, in the order of their numbers.
 	leaf_nodes: list[np.ndarray]
@@ -40,32 +47,30 @@ class TrainedModel:
 
 	def raw(self, samples: Samples, start: int, stop: int) -> np.ndarray:
 		"""Raw scores of the ``samples`` from the trees in ``[start, stop)``."""
+		*_, scores = self.staged(samples, start, stop)
+
+		return scores
+
+	def staged(self, samples: Samples, start: int, stop: int) -> Iterator[np.ndarray]:
+		"""Raw scores after each of the trees in ``[start, stop)``, all in the same array."""
 		matrix = self.matrix(samples)
 		scores = np.zeros((len(matrix), len(self.ensemble.base)))
 		if not start:
 			scores += self.ensemble.base
 		for index in range(start, stop):
-			scores += self.added(index, matrix)
-
-		return scores
-
-	def added(self, index: int, matrix: np.ndarray) -> np.ndarray:
-		"""Raw scores that tree ``index`` adds to each row of the ``matrix``."""
-		values = self.ensemble.trees[index].value[self.leaf_nodes[index], :, 0]
-
-		return self.scale * values[self.leaves(index, matrix)]
+			values = self.ensemble.trees[index].value[self.leaf_nodes[index], :, 0]
+			scores += self.scale * values[self.leaves(index, matrix)]
+			yield scores
 
 	def matrix(self, samples: Samples) -> np.ndarray:
 		"""Values of the ``samples`` in the columns that the trees see."""
-		return self.columns.matrix(samples, self.ctrs.bins_of(samples))
+		return self.columns.matrix(samples, self.ctr_tables.bins_of(samples))
 
 	def leaves(self, index: int, matrix: np.ndarray) -> np.ndarray:
 		"""Number of the leaf of tree ``index`` that each row of the ``matrix`` reaches."""
 		tree, nodes = self.ensemble.trees[index], self.leaf_nodes[index]
 		if not self.symmetric:
-			numbers = np.empty(tree.node_count, dtype=np.int64)
-			numbers[nodes] = np.arange(len(nodes))
-			return numbers[tree.apply(matrix)]
+			return leaf_numbers(tree, nodes)[tree.apply(matrix)]
 
 		found = np.zeros(len(matrix), dtype=np.int64)
 		for level, column in enumerate(asked_columns(tree)):

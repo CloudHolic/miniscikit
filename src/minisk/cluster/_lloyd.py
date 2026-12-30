@@ -15,7 +15,7 @@ def lloyd(
 	threshold: float,
 	nearest: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]],
 ) -> Clustering:
-	"""Alternately assign samples to the nearest center and move centers to their cluster means."""
+	"""The clustering reached by assigning samples and moving centers to their means in turn."""
 	previous = None
 	n_iter = 0
 

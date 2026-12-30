@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Any, Literal
 
 import numpy as np
-from numpy.typing import ArrayLike
+from numpy.typing import ArrayLike, DTypeLike
 
 from minisk._core.caller import warn_caller
 from minisk._core.parameters import check_choice
@@ -13,7 +13,7 @@ from minisk.exceptions import DataConversionWarning
 
 
 def as_floats(values: ArrayLike) -> np.ndarray:
-	"""Convert the input to a float64 array, or keep it if it is float32."""
+	"""The input as a float64 array, or as it is if it is float32."""
 	array = np.asarray(values)
 	if array.dtype.kind == "c":
 		raise ValueError("Complex data is not supported")
@@ -21,10 +21,15 @@ def as_floats(values: ArrayLike) -> np.ndarray:
 	return array if array.dtype in (np.float32, np.float64) else array.astype(np.float64)
 
 
+def as_single(values: np.ndarray) -> np.ndarray:
+	"""``values`` rounded to single precision, still as float64."""
+	return values.astype(np.float32).astype(np.float64)
+
+
 def as_matrix(
 	values: ArrayLike, *, allow_nan: bool = False, allow_infinity: bool = False, copy: bool = False
 ) -> np.ndarray:
-	"""Convert the input to a non-empty float matrix with one row per sample."""
+	"""The input as a non-empty float matrix with one row per sample."""
 	matrix = as_floats(values)
 	if matrix.ndim != 2:
 		raise ValueError(f"Expected a 2D array, got {matrix.ndim}D")
@@ -46,7 +51,7 @@ def as_matrix(
 
 
 def as_distances(values: ArrayLike, *, allow_infinity: bool = False) -> np.ndarray:
-	"""Convert to a symmetric matrix of the distances between samples."""
+	"""The input as a symmetric matrix of the distances between samples."""
 	distances = as_matrix(values, allow_infinity=allow_infinity)
 	if distances.shape[0] != distances.shape[1]:
 		raise ValueError(f"Distances must form a square matrix, got shape {distances.shape}")
@@ -87,14 +92,14 @@ def as_pair(
 
 
 def as_columns(values: ArrayLike) -> np.ndarray:
-	"""Convert the input to a finite float matrix, making a 1D array its only column."""
+	"""The input as a finite float matrix, whose only column is a 1D array."""
 	array = np.asarray(values)
 
 	return as_matrix(array[:, np.newaxis] if array.ndim == 1 else array)
 
 
 def as_flat(values: ArrayLike) -> np.ndarray:
-	"""Convert the input to an array, warning if it is a column, which becomes 1D."""
+	"""The input as an array, which becomes 1D with a warning if it is a column."""
 	array = np.asarray(values)
 	if array.ndim != 2 or array.shape[1] != 1:
 		return array
@@ -108,7 +113,7 @@ def as_flat(values: ArrayLike) -> np.ndarray:
 
 
 def as_vector(values: ArrayLike, n_samples: int) -> np.ndarray:
-	"""Convert the input to a finite float64 vector with one value per sample."""
+	"""The input as a finite float64 vector with one value per sample."""
 	vector = as_floats(values).astype(np.float64, copy=False)
 	if vector.shape != (n_samples,):
 		raise ValueError(f"Expected {n_samples} values in a 1D array, got shape {vector.shape}")
@@ -118,8 +123,10 @@ def as_vector(values: ArrayLike, n_samples: int) -> np.ndarray:
 	return vector
 
 
-def as_shaped(name: str, values: ArrayLike, shape: tuple[int, ...], dtype: np.dtype) -> np.ndarray:
-	"""Convert to a finite array that must have the given shape."""
+def as_shaped(
+	name: str, values: ArrayLike, shape: tuple[int, ...], dtype: DTypeLike = np.float64
+) -> np.ndarray:
+	"""The input as a finite array, which must have the given shape."""
 	array = as_floats(values).astype(dtype)
 	if array.shape != shape:
 		raise ValueError(f"{name} must have the shape {shape}, got {array.shape}")
@@ -130,7 +137,7 @@ def as_shaped(name: str, values: ArrayLike, shape: tuple[int, ...], dtype: np.dt
 
 
 def as_feature_names(input_features: ArrayLike | None, n_features: int) -> np.ndarray:
-	"""Convert feature names to an object array, using ``x0``, ``x1``, ... if none are given."""
+	"""Feature names as an object array, which are ``x0``, ``x1``, ... if none are given."""
 	if input_features is None:
 		return np.array([f"x{i}" for i in range(n_features)], dtype=object)
 
@@ -144,7 +151,7 @@ def as_feature_names(input_features: ArrayLike | None, n_features: int) -> np.nd
 def as_weights(
 	sample_weight: ArrayLike | None, n_samples: int, *, allow_scalar: bool = False
 ) -> np.ndarray:
-	"""Convert sample weights to a vector, weighting every sample equally if there are none."""
+	"""Sample weights as a vector, which are all 1 if none are given."""
 	if sample_weight is None:
 		return np.ones(n_samples)
 	if allow_scalar and np.ndim(sample_weight) == 0:
@@ -160,7 +167,7 @@ def as_weights(
 def as_nonnegative_weights(
 	sample_weight: ArrayLike | None, n_samples: int, *, allow_scalar: bool = False
 ) -> np.ndarray:
-	"""Convert the sample weights as ``as_weights`` does, rejecting negative ones."""
+	"""Sample weights as those of ``as_weights``, none of which may be negative."""
 	weights = as_weights(sample_weight, n_samples, allow_scalar=allow_scalar)
 	if (weights < 0).any():
 		raise ValueError("Sample weights must be non-negative")
@@ -222,7 +229,7 @@ def as_real(
 
 def as_flag(name: str, value: object) -> bool:
 	"""``value`` as a boolean, given as one or as 0 or 1."""
-	if not isinstance(value, bool | int | np.integer) or value not in (0, 1):
+	if not isinstance(value, bool | np.bool | int | np.integer) or value not in (0, 1):
 		raise ValueError(f"{name} must be a boolean, got {value!r}")
 
 	return bool(value)

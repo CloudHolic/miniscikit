@@ -1,6 +1,6 @@
 """Candidate splits kept within the leaf limits and the monotonic constraints."""
 
-from typing import Protocol
+from enum import Enum, auto
 
 import numpy as np
 
@@ -9,31 +9,19 @@ from minisk._trees.measures import Measure
 from minisk._trees.monotonic import Bounds
 
 
-class SplitRules(Protocol):
+class MissingSide(Enum):
+	"""Side of a candidate split that its missing values go to."""
+
+	RIGHT = auto()
+	LEFT = auto()
+	ALONE = auto()
+
+
+class SplitRules:
 	"""Choices of a split search that differ between kinds of trees."""
 
-	@property
-	def min_gap(self) -> float:
-		"""Largest difference of neighboring values that no threshold separates."""
-		...
-
-	def threshold(self, low: float, high: float) -> float:
-		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""
-		...
-
-	def missing_go_to_left(self, feature: int, n_left: int, n_right: int) -> bool:
-		"""Whether missing values go left in a split on ``feature`` of a node that has none."""
-		...
-
-	def prefers_last(self, features: np.ndarray) -> np.ndarray:
-		"""Whether ties between the boundaries on each of ``features`` go to the largest one."""
-		...
-
-
-class TreeSplitRules:
-	"""Rules of the decision trees, with missing values sent to the child with more samples."""
-
-	min_gap = 1e-7
+	# Largest difference of neighboring values that no threshold separates.
+	min_gap = 0.0
 
 	def threshold(self, low: float, high: float) -> float:
 		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""
@@ -51,6 +39,12 @@ class TreeSplitRules:
 	def prefers_last(self, features: np.ndarray) -> np.ndarray:
 		"""Whether ties between the boundaries on each of ``features`` go to the largest one."""
 		return np.zeros(len(features), dtype=bool)
+
+
+class TreeSplitRules(SplitRules):
+	"""Split rules of the decision trees, which take nearly equal values for the same."""
+
+	min_gap = 1e-7
 
 
 class CandidateSplits:

@@ -16,7 +16,7 @@ def randomized_svd(
 	normalizer: Literal["none", "QR", "LU"],
 	rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-	"""Approximate the ``k`` largest singular triplets from a random sample of the range."""
+	"""Approximately the ``k`` largest singular triplets, from a random sample of the range."""
 	if x.shape[0] < x.shape[1]:
 		u, s, vt = randomized_svd(
 			x.T, k, n_oversamples=n_oversamples, n_iter=n_iter, normalizer=normalizer, rng=rng

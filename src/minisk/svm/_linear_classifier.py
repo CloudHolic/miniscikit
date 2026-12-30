@@ -94,8 +94,8 @@ class LinearSVC(LinearMachine, Classifier):
 				]
 			)
 
-		self._store(minimum)
 		self.classes_ = classes
+		self._store(minimum)
 
 		return self
 

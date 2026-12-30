@@ -11,6 +11,7 @@ from minisk._core.inputs import as_matrix, as_nonnegative_weights
 from minisk._core.labels import as_single_labels
 from minisk._core.parameters import check_choice
 from minisk._core.random import Seed
+from minisk.ensemble._boosted_trees import BoostedTreesClassifier
 from minisk.ensemble._gradient_boosting.initial import InitialEstimator
 from minisk.ensemble._gradient_boosting.model import GradientBoosting, MaxFeatures, Monitor
 from minisk.ensemble._gradient_boosting.objectives import (
@@ -19,12 +20,16 @@ from minisk.ensemble._gradient_boosting.objectives import (
 	MulticlassObjective,
 	Objective,
 )
+from minisk.ensemble._warm_start import check_classes
 
 
-class GradientBoostingClassifier(LogProbabilityClassifier, GradientBoosting):
+class GradientBoostingClassifier(
+	LogProbabilityClassifier, BoostedTreesClassifier, GradientBoosting
+):
 	"""Gradient Boosting Classifier."""
 
 	n_classes_: int
+	_zero_is_second = True
 
 	def __init__(
 		self,
@@ -80,52 +85,19 @@ class GradientBoostingClassifier(LogProbabilityClassifier, GradientBoosting):
 		weights = as_nonnegative_weights(sample_weight, len(x))
 		if len(np.unique(codes[weights > 0])) < 2:
 			raise ValueError("At least 2 classes must have samples with a positive weight")
-		if self._continues() and not np.array_equal(classes, self.classes_):
-			raise ValueError(f"warm_start needs the classes of the last fit, {self.classes_}")
+		if self._continues():
+			check_classes([classes], self.classes_)
 
-		objective = self._as_objective(len(classes))
-		self.classes_, self.n_classes_ = classes, len(classes)
-		self._fit(x, codes.astype(np.float64), sample_weight, monitor, objective, stratified=True)
+		targets, objective = codes.astype(np.float64), self._as_objective(len(classes))
+		with self._restored_on_error():
+			self.classes_, self.n_classes_ = classes, len(classes)
+			self._fit(x, targets, sample_weight, monitor, objective, stratified=True)
 
 		return self
-
-	def decision_function(self, x: ArrayLike) -> np.ndarray:
-		"""Raw score of each class, or of the second class alone if there are 2."""
-		raw = self._raw(x)
-
-		return raw[:, 0] if raw.shape[1] == 1 else raw
 
 	def staged_decision_function(self, x: ArrayLike) -> Iterator[np.ndarray]:
 		"""Raw scores after each round, with one column if there are 2 classes."""
 		yield from self._staged_raw(x)
-
-	def predict(self, x: ArrayLike) -> np.ndarray:
-		"""Most probable class of each sample."""
-		return self._labels(self._raw(x))
-
-	def staged_predict(self, x: ArrayLike) -> Iterator[np.ndarray]:
-		"""Most probable classes after each round."""
-		for raw in self._staged_raw(x):
-			yield self._labels(raw)
-
-	def predict_proba(self, x: ArrayLike) -> np.ndarray:
-		"""Probability of each class."""
-		return self._probabilities(self._raw(x))
-
-	def staged_predict_proba(self, x: ArrayLike) -> Iterator[np.ndarray]:
-		"""Probabilities of the classes after each round."""
-		for raw in self._staged_raw(x):
-			yield self._probabilities(raw)
-
-	def _labels(self, raw: np.ndarray) -> np.ndarray:
-		return self.classes_[
-			raw.argmax(axis=1) if raw.shape[1] > 1 else (raw[:, 0] >= 0).astype(int)
-		]
-
-	def _probabilities(self, raw: np.ndarray) -> np.ndarray:
-		predicted = self._objective.loss.inverse_link(raw)
-
-		return predicted if raw.shape[1] > 1 else np.hstack([1 - predicted, predicted])
 
 	def _as_objective(self, n_classes: int) -> Objective:
 		check_choice("loss", self.loss, ("log_loss", "exponential"))

@@ -11,7 +11,12 @@ from numpy.typing import ArrayLike
 from minisk._core.numeric import sigmoid
 from minisk._linalg.triangular import invert_lower, solve_factored, solve_lower
 from minisk.gaussian_process._logistic_normal import logistic_normal_mean
-from minisk.gaussian_process._theta_search import Optimizer, most_likely_kernel
+from minisk.gaussian_process._theta_search import (
+	Optimizer,
+	covariance_of,
+	kernel_at,
+	most_likely_kernel,
+)
 from minisk.gaussian_process.kernels import Kernel
 
 
@@ -89,13 +94,9 @@ class LaplaceClassifier:
 		self, theta: ArrayLike, *, eval_gradient: bool, clone_kernel: bool
 	) -> tuple[float, np.ndarray]:
 		"""Log likelihood of the labels under the kernel with the given ``theta``."""
-		kernel = self.kernel_
-		if clone_kernel:
-			kernel = kernel.clone_with_theta(theta)
-		else:
-			kernel.theta = theta
-
-		return self._log_likelihood(kernel, eval_gradient)
+		return self._log_likelihood(
+			kernel_at(self.kernel_, theta, clone=clone_kernel), eval_gradient
+		)
 
 	def _cross(self, samples: np.ndarray) -> np.ndarray:
 		return self.kernel_(samples, self._samples)
@@ -104,11 +105,7 @@ class LaplaceClassifier:
 		return cross @ (self._labels - self._posterior.probabilities)
 
 	def _log_likelihood(self, kernel: Kernel, eval_gradient: bool) -> tuple[float, np.ndarray]:
-		if eval_gradient:
-			covariance, derivatives = kernel(self._samples, eval_gradient=True)
-		else:
-			covariance, derivatives = kernel(self._samples), np.empty((0, 0, 0))
-
+		covariance, derivatives = covariance_of(kernel, self._samples, eval_gradient=eval_gradient)
 		try:
 			posterior = self._approximate(covariance)
 		except np.linalg.LinAlgError:

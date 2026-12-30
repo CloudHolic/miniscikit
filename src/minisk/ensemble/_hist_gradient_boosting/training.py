@@ -7,6 +7,7 @@ import numpy as np
 from minisk._boosting.ensemble import TreeEnsemble
 from minisk._boosting.leaf_values import with_values
 from minisk._boosting.raw_scores import RawScores
+from minisk._core.inputs import as_single
 from minisk._trees.growth import grow_greedy
 from minisk._trees.histogram import HistogramSplits
 from minisk._trees.structure import Tree
@@ -16,11 +17,8 @@ from minisk.ensemble._hist_gradient_boosting.data import Samples
 from minisk.ensemble._hist_gradient_boosting.growth import HistGrowthRules
 from minisk.ensemble._hist_gradient_boosting.objectives import Objective
 from minisk.ensemble._hist_gradient_boosting.scoring import EarlyStopping
-from minisk.ensemble._hist_gradient_boosting.splits import (
-	HistCategoryRules,
-	HistSecondOrder,
-	HistSplitRules,
-)
+from minisk.ensemble._hist_gradient_boosting.second_order import HistSecondOrder
+from minisk.ensemble._hist_gradient_boosting.splits import HistCategoryRules, HistSplitRules
 
 MIN_HESSIAN_LEAF = 1e-3
 
@@ -102,4 +100,4 @@ def _weighted(values: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
 	if weights is not None:
 		values = values * weights[:, np.newaxis]
 
-	return values.astype(np.float32).astype(np.float64)
+	return as_single(values)

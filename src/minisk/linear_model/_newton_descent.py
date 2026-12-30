@@ -9,7 +9,7 @@ from minisk._optimize.subgradient import subgradient_sizes
 from minisk.linear_model._coordinate_descent import soft_threshold
 from minisk.linear_model._logistic_objective import Curvature
 
-_MAX_PASSES = 1000
+MAX_PASSES = 1000
 
 
 def gram_descent_step(
@@ -131,7 +131,7 @@ def _descend(
 	limit = max(min(0.01, outer) * outer, 0.1 * tol)
 	x = point.x.copy()
 
-	for _ in range(_MAX_PASSES):
+	for _ in range(MAX_PASSES):
 		for i, (bend, penalty) in enumerate(
 			zip(quadratic.diagonal.tolist(), l1.tolist(), strict=True)
 		):

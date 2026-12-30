@@ -6,10 +6,10 @@ from typing import Any
 
 import numpy as np
 
-from minisk.extra.catboost._ctr_descriptions import CtrRule
-from minisk.extra.catboost._descriptions import Description
-from minisk.extra.catboost._loss_traits import MULTICLASS
 from minisk.extra.catboost._parameters import CatBoostParams
+from minisk.extra.catboost._settings.ctr_descriptions import CtrRule
+from minisk.extra.catboost._settings.descriptions import Description, name_of
+from minisk.extra.catboost._settings.loss_traits import MULTICLASS
 
 # Parameters with a value for each feature, and the value of those that are left out.
 PER_FEATURE = {
@@ -51,7 +51,7 @@ def actual_parameters(
 
 	values["ignored_features"] = np.flatnonzero(params.ignored_features).tolist()
 	loss = params.loss_function
-	name = loss.name if isinstance(loss, Description) else None
+	name = name_of(loss)
 	if measure is not None and name in WITHOUT_HINTS:
 		measure = measure.with_options(hints=None)
 	n_borders = len(classes) - 1 if name in MULTICLASS and classes is not None else 1

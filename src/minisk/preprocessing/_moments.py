@@ -16,7 +16,7 @@ class Moments:
 
 	@classmethod
 	def of(cls, samples: np.ndarray, sample_weight: np.ndarray) -> Self:
-		"""Compute the moments of one batch."""
+		"""Moments of one batch."""
 		valid = ~np.isnan(samples)
 		values = np.where(valid, samples, 0).astype(np.float64)
 		weight = sample_weight @ valid

@@ -64,7 +64,7 @@ class LogisticObjective:
 		penalized[x.shape[1] :] = 0
 		self.l1 = np.tile(l1 * penalized, self.n_outputs)
 		self.l2 = np.tile(l2 * penalized, self.n_outputs)
-		self._fit_intercept = fit_intercept
+		self.fit_intercept = fit_intercept
 		self._codes = codes
 		self._shares = weights / weights.sum()
 		self._loss = Logistic() if n_classes == 2 else Softmax()
@@ -88,7 +88,7 @@ class LogisticObjective:
 
 		blocks = blocks * self._shares[:, np.newaxis, np.newaxis]
 
-		return Curvature(self.rows, blocks, self.l2, fit_intercept=self._fit_intercept)
+		return Curvature(self.rows, blocks, self.l2, fit_intercept=self.fit_intercept)
 
 	def row_derivative(self, i: int, raw: np.ndarray) -> np.ndarray | float:
 		"""Derivative by the raw values of a row, as if the value were the mean over the rows."""

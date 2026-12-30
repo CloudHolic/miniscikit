@@ -22,6 +22,15 @@ class TreeEnsemble:
 		"""Number of rounds of trees."""
 		return len(self.round_starts) - 1
 
+	def copy(self) -> TreeEnsemble:
+		"""Ensemble that can be continued without changing this one."""
+		copied = TreeEnsemble(self.base)
+		copied.trees, copied.outputs = list(self.trees), list(self.outputs)
+		copied.leaf_models, copied.weights = list(self.leaf_models), self.weights
+		copied.round_starts = list(self.round_starts)
+
+		return copied
+
 	def append(
 		self,
 		trees: list[tuple[Tree, int | None, float]],

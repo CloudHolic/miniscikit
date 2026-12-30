@@ -1,6 +1,5 @@
 """LightGBM classifier."""
 
-import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any, Self
@@ -8,7 +7,9 @@ from typing import Any, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.caller import warn_caller
 from minisk._core.class_weights import OutputClassWeight, class_sample_weights
+from minisk._core.columns import squeezed
 from minisk._core.estimator import ProbabilityClassifier
 from minisk.exceptions import NotFittedError
 from minisk.extra.lightgbm._data import (
@@ -18,7 +19,6 @@ from minisk.extra.lightgbm._data import (
 	as_known_classes,
 	as_samples,
 	as_weights,
-	squeezed,
 )
 from minisk.extra.lightgbm._evaluation import (
 	EvalArrays,
@@ -56,10 +56,7 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 	@property
 	def n_classes_(self) -> int:
 		"""Number of classes seen in fitting."""
-		if not hasattr(self, "_classes"):
-			raise NotFittedError("No classes found. Need to call fit beforehand.")
-
-		return len(self._classes)
+		return len(self.classes_)
 
 	def fit(
 		self,
@@ -202,7 +199,7 @@ class LGBMClassifier(LGBMBase, ProbabilityClassifier):
 		if not isinstance(self._objective, CustomObjective):
 			return False
 
-		warnings.warn(RAW_SCORES_WARNING, UserWarning, stacklevel=3)
+		warn_caller(RAW_SCORES_WARNING, UserWarning)
 
 		return True
 

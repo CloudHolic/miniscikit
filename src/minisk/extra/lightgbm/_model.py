@@ -1,7 +1,5 @@
 """Common base of the gradient-boosted tree models."""
 
-import inspect
-import warnings
 from typing import Any, Self
 
 import numpy as np
@@ -9,8 +7,12 @@ from numpy.typing import ArrayLike
 
 from minisk._boosting.ensemble import TreeEnsemble
 from minisk._boosting.importance import split_totals
+from minisk._core.caller import warn_caller
 from minisk._core.class_weights import OutputClassWeight
+from minisk._core.columns import squeezed
+from minisk._core.configurable import OpenConfigurable
 from minisk._core.estimator import Estimator
+from minisk._core.inputs import as_single
 from minisk._core.parameters import check_choice
 from minisk._ranking.groups import Groups
 from minisk.exceptions import NotFittedError
@@ -23,10 +25,8 @@ from minisk.extra.lightgbm._data import (
 	TrainingData,
 	as_init_scores,
 	as_samples,
-	as_single,
 	categorical_mask,
 	feature_names,
-	squeezed,
 	warn_overridden,
 )
 from minisk.extra.lightgbm._evaluation import (
@@ -55,12 +55,12 @@ from minisk.extra.lightgbm._ranking_objectives import ranking_objective_for
 from minisk.extra.lightgbm._training import train
 
 IMPORTANCE_TYPES = ("split", "gain")
-EARLY_STOPPED = {"binary", "multiclass", "multiclassova", "lambdarank", "rank_xendcg"}
 
 
-class LGBMBase(Estimator):
+class LGBMBase(OpenConfigurable, Estimator):
 	"""Base of the models that add up trees grown leaf by leaf on the gradients of an objective."""
 
+	_fitted_attribute = "_ensemble"
 	_ensemble: TreeEnsemble
 	_gains: list[np.ndarray]
 	_leaf_tables: list[np.ndarray]
@@ -116,35 +116,6 @@ class LGBMBase(Estimator):
 		self.importance_type = importance_type
 		self.kwargs = kwargs
 
-	def __repr__(self) -> str:
-		defaults = {
-			name: parameter.default
-			for name, parameter in inspect.signature(LGBMBase).parameters.items()
-			if parameter.kind is inspect.Parameter.KEYWORD_ONLY
-		}
-		changed = [
-			f"{name}={value!r}"
-			for name, value in sorted(self.get_params().items())
-			if name not in defaults or repr(value) != repr(defaults[name])
-		]
-
-		return f"{type(self).__name__}({', '.join(changed)})"
-
-	def get_params(self, deep: bool = True) -> dict[str, Any]:
-		"""Parameters, with the extra keyword arguments among them."""
-		return {name: getattr(self, name) for name in _parameter_names()} | self.kwargs
-
-	def set_params(self, **params: Any) -> Self:
-		"""Set parameters, keeping unknown names as extra keyword arguments."""
-		names = _parameter_names()
-		for name, value in params.items():
-			if name in names:
-				setattr(self, name, value)
-			else:
-				self.kwargs[name] = value
-
-		return self
-
 	@property
 	def n_features_(self) -> int:
 		"""Number of features seen in fitting."""
@@ -195,7 +166,7 @@ class LGBMBase(Estimator):
 	@property
 	def best_iteration_(self) -> int:
 		"""Round with the best score under early stopping, counting from 1, else 0."""
-		if not hasattr(self, "_ensemble"):
+		if not self._is_fitted():
 			raise NotFittedError(
 				"No best_iteration found. Need to call fit with early_stopping callback beforehand."
 			)
@@ -210,7 +181,7 @@ class LGBMBase(Estimator):
 	@property
 	def evals_result_(self) -> dict[str, dict[str, list[float]]]:
 		"""Values of each metric on each evaluation set after each round."""
-		if not hasattr(self, "_ensemble"):
+		if not self._is_fitted():
 			raise NotFittedError("No results found. Need to call fit with eval_set beforehand.")
 
 		return self._evaluation.results
@@ -265,7 +236,7 @@ class LGBMBase(Estimator):
 		groups: Groups | None = None,
 		eval_at: ArrayLike | None = None,
 	) -> None:
-		values = {name: getattr(self, name) for name in _parameter_names()}
+		values = self._own_values()
 		params = resolve(values | {"eval_at": eval_at}, self.kwargs)
 		prediction_options(self.kwargs)
 		check_choice("importance_type", self.importance_type, IMPORTANCE_TYPES)
@@ -334,10 +305,9 @@ class LGBMBase(Estimator):
 		given = self.objective
 		aliases = objective_aliases(self.kwargs)
 		for alias in aliases:
-			warnings.warn(
+			warn_caller(
 				f"Found '{alias}' in params. Will use it instead of 'objective' argument",
 				UserWarning,
-				stacklevel=4,
 			)
 		if aliases:
 			given = self.kwargs[aliases[0]]
@@ -379,23 +349,22 @@ class LGBMBase(Estimator):
 		return values.astype(np.int64)
 
 	def _fitted(self, name: str) -> Self:
-		if not hasattr(self, "_ensemble"):
+		if not self._is_fitted():
 			raise NotFittedError(f"No {name} found. Need to call fit beforehand.")
 
 		return self
 
 	def _prepared(self, x: ArrayLike) -> np.ndarray:
-		if not hasattr(self, "_ensemble"):
+		if not self._is_fitted():
 			raise NotFittedError("Estimator not fitted, call fit before exploiting the model.")
 
 		samples = as_samples(x, type(self).__name__, fitting=False)
 		self._check_width(samples, self._n_features)
 		if self._named:
-			warnings.warn(
+			warn_caller(
 				f"x does not have valid feature names, but {type(self).__name__} was fitted with "
 				"feature names",
 				UserWarning,
-				stacklevel=4,
 			)
 
 		return self._bins.prepare(samples)
@@ -447,7 +416,7 @@ class LGBMBase(Estimator):
 			found = contributions(self._ensemble, samples, rounds, averaged=averaged)
 			return found, "contributions"
 
-		stops_early = options.early_stop and self._objective.name in EARLY_STOPPED
+		stops_early = options.early_stop and self._objective.margin_decides
 		raw = raw_predictions(
 			self._ensemble,
 			samples,
@@ -457,11 +426,3 @@ class LGBMBase(Estimator):
 		)
 
 		return raw, "raw"
-
-
-def _parameter_names() -> list[str]:
-	return [
-		name
-		for name, parameter in inspect.signature(LGBMBase).parameters.items()
-		if parameter.kind is inspect.Parameter.KEYWORD_ONLY
-	]

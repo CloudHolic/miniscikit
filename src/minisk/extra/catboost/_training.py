@@ -5,40 +5,49 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from minisk._boosting.ensemble import TreeEnsemble
-from minisk._trees.growth import grow_greedy, grow_oblivious
+from minisk._trees.growth import grow_greedy
+from minisk._trees.oblivious import grow_oblivious
 from minisk._trees.structure import Tree
 from minisk.extra.catboost._bins import Bins
-from minisk.extra.catboost._candidates import (
+from minisk.extra.catboost._columns.column import ModelColumns
+from minisk.extra.catboost._columns.ctrs import CtrTables, TrainingCtrs
+from minisk.extra.catboost._columns.target_classes import TargetClasses
+from minisk.extra.catboost._data import TrainingData
+from minisk.extra.catboost._evaluation import Evaluation, History, ScoredSet
+from minisk.extra.catboost._metrics.metric import Metrics
+from minisk.extra.catboost._model_trees import asked_columns, finished, leaf_nodes, leaf_numbers
+from minisk.extra.catboost._objectives.objective import Objective
+from minisk.extra.catboost._parameters import CatBoostParams
+from minisk.extra.catboost._sampling import RowSampler
+from minisk.extra.catboost._settings.descriptions import name_of
+from minisk.extra.catboost._target_rows import pairs_of
+from minisk.extra.catboost._trained_model import TrainedModel
+from minisk.extra.catboost._tree_building.candidates import (
 	CtrQuestions,
 	CtrRules,
 	QuestionPool,
 	categorical_uses,
 	plain_blocks,
 )
-from minisk.extra.catboost._columns import ModelColumns
-from minisk.extra.catboost._ctrs import CtrTables, TrainingCtrs
-from minisk.extra.catboost._data import TrainingData
-from minisk.extra.catboost._descriptions import Description
-from minisk.extra.catboost._evaluation import Evaluation, History, ScoredSet
-from minisk.extra.catboost._evidence import PairTreeEvidence, TreeEvidence, own_gradients
-from minisk.extra.catboost._folds import Segment, training_folds
-from minisk.extra.catboost._growth import CatBoostGrowthRules
-from minisk.extra.catboost._leaf_estimation import LeafRule, LeafSamples, estimate, leaf_sums
-from minisk.extra.catboost._metrics import Metrics
-from minisk.extra.catboost._model_trees import asked_columns, finished, leaf_nodes
-from minisk.extra.catboost._monotone import Isotonic, direction
-from minisk.extra.catboost._noise import langevin_deviation, score_noise
-from minisk.extra.catboost._objectives import Objective
-from minisk.extra.catboost._parameters import CatBoostParams
-from minisk.extra.catboost._penalties import Selection
-from minisk.extra.catboost._permutations import row_orders
-from minisk.extra.catboost._question_scorers import PairScorer, QuestionScorer
-from minisk.extra.catboost._row_values import row_values
-from minisk.extra.catboost._sampling import RowSampler
-from minisk.extra.catboost._splits import NodeSearch, SymmetricSearch
-from minisk.extra.catboost._target_classes import TargetClasses
-from minisk.extra.catboost._target_rows import pairs_of
-from minisk.extra.catboost._trained_model import TrainedModel
+from minisk.extra.catboost._tree_building.evidence import (
+	PairTreeEvidence,
+	TreeEvidence,
+	own_gradients,
+)
+from minisk.extra.catboost._tree_building.folds import Segment, row_orders, training_folds
+from minisk.extra.catboost._tree_building.growth import CatBoostGrowthRules
+from minisk.extra.catboost._tree_building.leaf_estimation import (
+	LeafRule,
+	LeafSamples,
+	estimate,
+	leaf_sums,
+	row_values,
+)
+from minisk.extra.catboost._tree_building.monotone import Isotonic, direction
+from minisk.extra.catboost._tree_building.noise import langevin_deviation, score_noise
+from minisk.extra.catboost._tree_building.penalties import Selection
+from minisk.extra.catboost._tree_building.question_scorers import PairScorer, QuestionScorer
+from minisk.extra.catboost._tree_building.splits import NodeSearch, SymmetricSearch
 
 
 @dataclass(frozen=True)
@@ -78,16 +87,18 @@ class _Training:
 		self.rng = np.random.default_rng(params.random_seed)
 
 		samples = data.samples
+		others = [other.samples for other in self.eval_sets]
 		bins = Bins(samples, params.borders, params.ignored_features, self.rng)
+		for other in others:
+			bins.check(other)
 		one_hot, counted = categorical_uses(samples, params)
 		plain = plain_blocks(samples, bins, one_hot)
 		if not plain and not counted:
 			raise ValueError("All features are either constant or ignored.")
 
-		loss = params.loss_function
-		loss_name = loss.name if isinstance(loss, Description) else None
-		others = [other.samples for other in self.eval_sets]
-		self.ctrs = TrainingCtrs(samples, TargetClasses(data.targets.y, loss_name), params, others)
+		self.training_ctrs = TrainingCtrs(
+			samples, TargetClasses(data.targets.y, name_of(params.loss_function)), params, others
+		)
 		rules = CtrRules(
 			{
 				feature: params.per_feature_ctr.get(feature, params.simple_ctr)
@@ -108,16 +119,16 @@ class _Training:
 		if params.boosting_type == "Ordered" or rules.need_order:
 			orders, last = row_orders(n_rows, data.targets.groups, params, self.rng)
 		self.folds, self.averaging = training_folds(
-			self.ctrs, orders, last, data.targets, raw, params
+			self.training_ctrs, orders, last, data.targets, raw, params
 		)
 		self.pools = [
-			QuestionPool(plain, CtrQuestions(rules, fold.ctrs), params.rsm, self.rng)
+			QuestionPool(plain, CtrQuestions(rules, fold.ordered_ctrs), params.rsm, self.rng)
 			for fold in self.folds
 		]
 		structure_only = [fold for fold in self.folds if fold is not self.averaging]
 		self.every_fold = [*structure_only, self.averaging]
 
-		self.selection = Selection(params, self.ctrs)
+		self.selection = Selection(params, self.training_ctrs)
 		self.sampler = RowSampler(params, data.targets.groups, self.rng)
 		self.trained = TrainedModel(
 			TreeEnsemble(base),
@@ -127,7 +138,7 @@ class _Training:
 			[],
 			params.grow_policy == "SymmetricTree",
 		)
-		self.eval_bins = [self.trained.ctrs.bins_of(other) for other in others]
+		self.eval_bins = [self.trained.ctr_tables.bins_of(other) for other in others]
 		# Factor by which all that is learned shrinks before each tree.
 		self.factors: list[float] = []
 		self.evaluation = Evaluation(
@@ -182,17 +193,16 @@ class _Training:
 			ensemble.trees[index].value *= self.params.learning_rate * share
 
 	def _add_tree(self, index: int) -> None:
-		self.ctrs.forget_combinations()
+		self.training_ctrs.forget_combinations()
 		columns = ModelColumns()
 		tree = self._structure(int(self.rng.integers(len(self.folds))), columns, index)
 		nodes = leaf_nodes(tree)
-		leaves = np.empty(tree.node_count, dtype=np.int64)
-		leaves[nodes] = np.arange(len(nodes))
+		leaves = leaf_numbers(tree, nodes)
 		rule = self._leaf_rule(tree, columns)
 
 		# Each order leads the rows to leaves of its own, whose values change its raw scores.
 		for fold in self.every_fold:
-			matrix = columns.matrix(self.data.samples, fold.ctrs.bins)
+			matrix = columns.matrix(self.data.samples, fold.ordered_ctrs.bins)
 			reached = leaves[tree.apply(matrix)]
 			for segment in fold.segments:
 				values = self._update(segment, reached[segment.rows], len(nodes), rule)
@@ -203,7 +213,7 @@ class _Training:
 		numbers = np.zeros(len(columns.columns), dtype=np.int64)
 		for number in used.tolist():
 			numbers[number] = self.trained.columns.number(columns.columns[number])
-		self.ctrs.add_tables(columns.columns, self.trained.ctrs)
+		self.training_ctrs.add_tables(columns.columns, self.trained.ctr_tables)
 		steps = self.params.learning_rate * values
 		for scored, other, bins in zip(
 			self.evaluation.others, self.eval_sets, self.eval_bins, strict=True
@@ -219,7 +229,7 @@ class _Training:
 		"""Tree of questions chosen by the gradients of the fold in this ``order``."""
 		params, objective = self.params, self.objective
 		fold, pool = self.folds[order], self.pools[order]
-		pool.ctrs.forget_combinations()
+		pool.ctr_questions.forget_combinations()
 		drawn = [
 			objective.drawn(segment.targets, segment.raw, self.rng) for segment in fold.segments
 		]

@@ -7,12 +7,12 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.inputs import as_single
 from minisk._core.numeric import sigmoid, softmax
 from minisk._losses.fair import Fair
 from minisk._losses.gamma import Gamma
 from minisk._losses.huber import Huber
 from minisk._losses.tweedie import Tweedie
-from minisk.extra.lightgbm._data import as_single
 from minisk.extra.lightgbm._parameters import LGBMParams
 from minisk.extra.lightgbm._renewal import percentile
 
@@ -43,17 +43,17 @@ NAMES = {
 }
 RANKING = {"lambdarank", "rank_xendcg", "xendcg", "xe_ndcg", "xe_ndcg_mart", "xendcg_mart"}
 UNSET = {"custom", "none", "null", "na"}
-ROOT_ALIASES = {"l2_root", "root_mean_squared_error", "rmse"}
 MULTICLASS = {"multiclass", "multiclassova"}
 SQUARE_ROOTED = {"regression", "regression_l1", "fair", "quantile", "mape"}
 SMALLEST_PROBABILITY = 1e-15
 
 
 class LGBMObjective:
-	"""Objective of one name, with its gradients, starting score, predictions and default metric."""
+	"""Objective of one name, with its gradients, starting score and predictions."""
 
-	metric = "l2"
 	renewal: float | None = None
+	# Whether the prediction may stop at a clear enough margin.
+	margin_decides = False
 
 	def __init__(self, name: str, n_outputs: int = 1, *, square_root: bool = False) -> None:
 		self.name = name
@@ -106,7 +106,6 @@ class _SquaredError(LGBMObjective):
 
 
 class _AbsoluteError(LGBMObjective):
-	metric = "l1"
 	renewal = 0.5
 
 	def start(self, labels: np.ndarray, weights: np.ndarray | None) -> np.ndarray:
@@ -117,8 +116,6 @@ class _AbsoluteError(LGBMObjective):
 
 
 class _Quantile(LGBMObjective):
-	metric = "quantile"
-
 	def __init__(self, name: str, alpha: float, *, square_root: bool) -> None:
 		super().__init__(name, square_root=square_root)
 		if not alpha < 1:
@@ -138,8 +135,6 @@ class _Quantile(LGBMObjective):
 
 
 class _Huber(LGBMObjective):
-	metric = "huber"
-
 	def __init__(self, name: str, alpha: float) -> None:
 		super().__init__(name)
 		self.loss = Huber(alpha)
@@ -149,8 +144,6 @@ class _Huber(LGBMObjective):
 
 
 class _Fair(LGBMObjective):
-	metric = "fair"
-
 	def __init__(self, name: str, c: float, *, square_root: bool) -> None:
 		super().__init__(name, square_root=square_root)
 		self.loss = Fair(c)
@@ -160,7 +153,6 @@ class _Fair(LGBMObjective):
 
 
 class _AbsolutePercentageError(LGBMObjective):
-	metric = "mape"
 	renewal = 0.5
 
 	def gradients(
@@ -201,8 +193,6 @@ class _LogLink(LGBMObjective):
 
 
 class _Poisson(_LogLink):
-	metric = "poisson"
-
 	def __init__(self, name: str, max_delta_step: float) -> None:
 		super().__init__(name)
 		self.max_delta_step = max_delta_step
@@ -212,8 +202,6 @@ class _Poisson(_LogLink):
 
 
 class _Gamma(_LogLink):
-	metric = "gamma"
-
 	def _derivatives(self, labels: np.ndarray, raw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 		loss = Gamma()
 
@@ -221,8 +209,6 @@ class _Gamma(_LogLink):
 
 
 class _Tweedie(_LogLink):
-	metric = "tweedie"
-
 	def __init__(self, name: str, power: float) -> None:
 		super().__init__(name)
 		self.loss = Tweedie(power)
@@ -232,7 +218,7 @@ class _Tweedie(_LogLink):
 
 
 class _Binary(LGBMObjective):
-	metric = "binary_logloss"
+	margin_decides = True
 
 	def __init__(
 		self, name: str, scale: float, positive_weight: float | None, *, unbalanced: bool
@@ -278,8 +264,6 @@ class _Binary(LGBMObjective):
 
 
 class _CrossEntropy(LGBMObjective):
-	metric = "cross_entropy"
-
 	def check(self, labels: np.ndarray, weights: np.ndarray | None) -> None:
 		_check_probabilities(self.name, labels)
 		if weights is not None and not weights.sum():
@@ -301,8 +285,6 @@ class _CrossEntropy(LGBMObjective):
 
 
 class _CrossEntropyLambda(_CrossEntropy):
-	metric = "cross_entropy_lambda"
-
 	def gradients(
 		self, labels: np.ndarray, raw: np.ndarray, weights: np.ndarray | None
 	) -> tuple[np.ndarray, np.ndarray]:
@@ -328,7 +310,7 @@ class _CrossEntropyLambda(_CrossEntropy):
 
 
 class _Softmax(LGBMObjective):
-	metric = "multi_logloss"
+	margin_decides = True
 
 	def check(self, labels: np.ndarray, weights: np.ndarray | None) -> None:
 		_check_classes(labels, self.n_outputs)
@@ -356,7 +338,7 @@ class _Softmax(LGBMObjective):
 
 
 class _OneVersusAll(LGBMObjective):
-	metric = "multi_logloss"
+	margin_decides = True
 
 	def __init__(self, name: str, n_classes: int, binary: _Binary) -> None:
 		super().__init__(name, n_classes)
@@ -386,8 +368,6 @@ class _OneVersusAll(LGBMObjective):
 
 class CustomObjective(LGBMObjective):
 	"""Objective given as a function of the labels and raw scores, starting from 0."""
-
-	metric = ""
 
 	def __init__(self, function: Callable[..., Any], n_outputs: int) -> None:
 		super().__init__("custom", n_outputs)
@@ -450,11 +430,9 @@ def objective_for(
 
 		raise ValueError(f"Unknown objective type name: {objective}")
 
-	found = _named(name, params, n_outputs, square_root=params.reg_sqrt and name in SQUARE_ROOTED)
-	if name == "regression" and objective in ROOT_ALIASES:
-		found.metric = "rmse"
+	square_root = params.reg_sqrt and name in SQUARE_ROOTED
 
-	return found
+	return _named(name, params, n_outputs, square_root=square_root)
 
 
 def _named(name: str, params: LGBMParams, n_outputs: int, *, square_root: bool) -> LGBMObjective:

@@ -10,7 +10,6 @@ from minisk._core.caller import warn_caller
 from minisk._core.estimator import Estimator
 from minisk._core.inputs import (
 	as_distances,
-	as_feature_names,
 	as_integer,
 	as_mapping,
 	as_matrix,
@@ -111,9 +110,8 @@ class TSNE(Estimator):
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
 		"""Output feature names, which are ``tsne0``, ``tsne1``, ..."""
 		self._check_fitted()
-		as_feature_names(input_features, self.n_features_in_)
 
-		return np.array([f"tsne{i}" for i in range(self.embedding_.shape[1])], dtype=object)
+		return self._numbered_names("tsne", self.embedding_.shape[1], input_features)
 
 	def _learning_rate(self, n_samples: int, exaggeration: float) -> float:
 		if isinstance(self.learning_rate, str):

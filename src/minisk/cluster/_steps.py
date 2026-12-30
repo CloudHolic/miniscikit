@@ -4,6 +4,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from minisk._core.columns import group_sums
 from minisk.metrics.pairwise import euclidean_distances
 
 
@@ -42,9 +43,8 @@ def cluster_means(
 		totals = np.bincount(labels, weights=weights, minlength=n_clusters)
 
 	weighted = x * weights[:, np.newaxis]
-	sums = [np.bincount(labels, weights=column, minlength=n_clusters) for column in weighted.T]
 	means = np.divide(
-		np.stack(sums, axis=1),
+		group_sums(labels, weighted, n_clusters),
 		totals[:, np.newaxis],
 		out=centers.astype(np.float64),
 		where=totals[:, np.newaxis] > 0,

@@ -1,8 +1,8 @@
 """Categories of the categorical features: which ones get a bin, and the bin of each value."""
 
-import warnings
-
 import numpy as np
+
+from minisk._core.caller import warn_caller
 
 MAX_CATEGORY = 2**31 - 1
 KEPT_SHARE = 0.99
@@ -18,10 +18,9 @@ def check_categories(x: np.ndarray, categorical: np.ndarray) -> None:
 				f"got {values[values >= MAX_CATEGORY][0]!r}"
 			)
 		if (values < 0).any():
-			warnings.warn(
+			warn_caller(
 				"Met negative value in categorical features, will convert it to NaN",
 				UserWarning,
-				stacklevel=5,
 			)
 
 

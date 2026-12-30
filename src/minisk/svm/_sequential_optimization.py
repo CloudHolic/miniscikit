@@ -9,7 +9,7 @@ from minisk._core.blocks import row_blocks
 from minisk.svm._kernel_columns import KernelColumns
 from minisk.svm._kernel_tables import KernelTable
 
-_LEAST_CURVATURE = 1e-12
+MIN_CURVATURE = 1e-12
 
 
 @dataclass(frozen=True)
@@ -95,7 +95,7 @@ class _Variables:
 				continue
 
 			curvatures = self._diagonal[i] + self._diagonal - 2 * self._column(i)
-			gains = np.maximum(excess, 0) ** 2 / np.maximum(curvatures, _LEAST_CURVATURE)
+			gains = np.maximum(excess, 0) ** 2 / np.maximum(curvatures, MIN_CURVATURE)
 			j = int(gains.argmax())
 			if gains[j] > most:
 				best, most = (i, j), gains[j]
@@ -106,7 +106,7 @@ class _Variables:
 		"""Raise one variable and lower the other to the minimum along that line."""
 		raised, lowered = self._column(i), self._column(j)
 		curvature = self._diagonal[i] + self._diagonal[j] - 2 * raised[j]
-		step = (self._descent[i] - self._descent[j]) / max(curvature, _LEAST_CURVATURE)
+		step = (self._descent[i] - self._descent[j]) / max(curvature, MIN_CURVATURE)
 		at_i, at_j = self._indices[i], self._indices[j]
 		above = self._upper[i] - self._values[at_i]
 		below = self._values[at_j] - self._lower[j]

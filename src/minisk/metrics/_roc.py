@@ -1,14 +1,15 @@
 """Area under the receiver operating characteristic curve."""
 
-import warnings
 from itertools import combinations
 from typing import Literal
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk._core.inputs import as_columns, as_weights
+from minisk._core.caller import warn_caller
+from minisk._core.inputs import as_columns, as_real, as_weights
 from minisk._core.labels import as_labels
+from minisk._core.parameters import check_choice
 from minisk._core.roc import ranked_totals
 from minisk.exceptions import UndefinedMetricWarning
 
@@ -24,19 +25,18 @@ def roc_auc_score(
 	labels: ArrayLike | None = None,
 ) -> float | np.ndarray:
 	"""Probability that a positive sample gets a higher score than a negative one."""
-	if average not in {"micro", "macro", "samples", "weighted", None}:
-		raise ValueError(f"Unknown average {average!r}")
-	if multi_class not in {"raise", "ovr", "ovo"}:
-		raise ValueError(f"Unknown multi_class {multi_class!r}")
-	if max_fpr is not None and not 0 < max_fpr <= 1:
-		raise ValueError(f"max_fpr must be in (0, 1], got {max_fpr}")
+	if average is not None:
+		check_choice("average", average, ("micro", "macro", "samples", "weighted"))
+	check_choice("multi_class", multi_class, ("raise", "ovr", "ovo"))
+	limit = 1.0
+	if max_fpr is not None:
+		limit = as_real("max_fpr", max_fpr, low=0, high=1, open_low=True)
 
 	truth, scores = as_labels(y_true), as_columns(y_score)
 	if len(truth) != len(scores):
 		raise ValueError(f"y_true has {len(truth)} samples, but y_score has {len(scores)}")
 
 	weights = as_weights(sample_weight, len(truth))
-	limit = 1.0 if max_fpr is None else max_fpr
 	if truth.ndim == 2:
 		return _average_area(_positives(truth, scores), scores, weights, average, limit)
 
@@ -117,8 +117,15 @@ def _average_area(
 
 
 def _pairwise_area(members: np.ndarray, scores: np.ndarray, *, weighted: bool) -> float:
+	present = np.flatnonzero(members.any(axis=0))
+	if len(present) < 2:
+		warn_caller(
+			"The area is undefined without samples of at least 2 classes", UndefinedMetricWarning
+		)
+		return np.nan
+
 	areas, sizes = [], []
-	for pair in combinations(np.flatnonzero(members.any(axis=0)), 2):
+	for pair in combinations(present, 2):
 		rows = members[:, pair].any(axis=1)
 		equal = np.ones(np.count_nonzero(rows))
 		areas.append(np.mean([_area(members[rows, c], scores[rows, c], equal, 1.0) for c in pair]))
@@ -137,10 +144,9 @@ def _area(positive: np.ndarray, scores: np.ndarray, weights: np.ndarray, limit: 
 	true_positives, false_positives = ranked_totals(positive, scores, weights)
 
 	if true_positives[-1] == 0 or false_positives[-1] == 0:
-		warnings.warn(
+		warn_caller(
 			"The area is undefined without both positive and negative samples",
 			UndefinedMetricWarning,
-			stacklevel=3,
 		)
 		return np.nan
 

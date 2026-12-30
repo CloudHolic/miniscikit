@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from minisk._core.inputs import as_real
 from minisk._losses.links import LogLink
 from minisk._losses.loss import sample_sums
 
@@ -10,10 +11,7 @@ class Tweedie(LogLink):
 	"""Negative log-likelihood of a Tweedie distribution whose variance grows as ``mean**power``."""
 
 	def __init__(self, power: float = 1.5) -> None:
-		if not 1 <= power < 2:
-			raise ValueError(f"power must be in [1, 2), got {power}")
-
-		self.power = float(power)
+		self.power = as_real("power", power, low=1, high=2, open_high=True)
 
 	def loss(self, y_true: np.ndarray, raw: np.ndarray) -> np.ndarray:
 		"""Loss of each sample, summed over its outputs."""

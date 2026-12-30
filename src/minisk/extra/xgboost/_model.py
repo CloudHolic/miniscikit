@@ -1,28 +1,20 @@
 """Common base of the gradient-boosted tree models."""
 
-import inspect
-import warnings
 from collections.abc import Sequence
-from typing import Any, Self
+from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._boosting.ensemble import TreeEnsemble
+from minisk._core.caller import warn_caller
+from minisk._core.columns import squeezed
+from minisk._core.configurable import OpenConfigurable
 from minisk._core.estimator import Estimator
 from minisk.exceptions import NotFittedError
+from minisk.extra.xgboost._categories import Categories, categorical_features, check_categories
 from minisk.extra.xgboost._constraints import InteractionConstraints, MonotoneConstraints
-from minisk.extra.xgboost._data import (
-	Categories,
-	QueryGroups,
-	TrainingData,
-	as_margins,
-	as_sample_weights,
-	as_samples,
-	categorical_features,
-	check_categories,
-	squeezed,
-)
+from minisk.extra.xgboost._data import TrainingData, as_margins, as_sample_weights, as_samples
 from minisk.extra.xgboost._evaluation import (
 	EvalMetric,
 	Evaluation,
@@ -30,6 +22,7 @@ from minisk.extra.xgboost._evaluation import (
 	evaluation_metrics,
 	evaluation_sets,
 )
+from minisk.extra.xgboost._group_data import QueryGroups
 from minisk.extra.xgboost._importance import importances
 from minisk.extra.xgboost._objectives import (
 	USES,
@@ -47,17 +40,8 @@ from minisk.extra.xgboost._parameters import (
 from minisk.extra.xgboost._ranking_objectives import ranking_objective_for
 from minisk.extra.xgboost._training import train
 
-EMPTY_OBJECTIVES = {
-	"reg:absoluteerror",
-	"reg:quantileerror",
-	"reg:gamma",
-	"survival:cox",
-	"multi:softprob",
-	"multi:softmax",
-}
 
-
-class XGBBase(Estimator):
+class XGBBase(OpenConfigurable, Estimator):
 	"""Base of the models that add up trees fitted to the gradients of an objective."""
 
 	_ensemble: TreeEnsemble
@@ -145,36 +129,6 @@ class XGBBase(Estimator):
 		self.early_stopping_rounds = early_stopping_rounds
 		self.kwargs = kwargs
 
-	def __repr__(self) -> str:
-		defaults = {
-			name: parameter.default
-			for cls in (XGBBase, type(self))
-			for name, parameter in inspect.signature(cls).parameters.items()
-			if parameter.kind is inspect.Parameter.KEYWORD_ONLY
-		}
-		changed = [
-			f"{name}={value!r}"
-			for name, value in self.get_params().items()
-			if name not in defaults or repr(value) != repr(defaults[name])
-		]
-
-		return f"{type(self).__name__}({', '.join(changed)})"
-
-	def get_params(self, deep: bool = True) -> dict[str, Any]:
-		"""Parameters, with the extra keyword arguments among them."""
-		return {name: getattr(self, name) for name in _parameter_names()} | self.kwargs
-
-	def set_params(self, **params: Any) -> Self:
-		"""Set parameters, keeping unknown names as extra keyword arguments."""
-		names = _parameter_names()
-		for name, value in params.items():
-			if name in names:
-				setattr(self, name, value)
-			else:
-				self.kwargs[name] = value
-
-		return self
-
 	def apply(self, x: ArrayLike, iteration_range: tuple[int, int] | None = None) -> np.ndarray:
 		"""Leaf that each sample reaches in each tree, as float32."""
 		samples = self._as_new_samples32(x)
@@ -229,7 +183,7 @@ class XGBBase(Estimator):
 		eval_sets: list[GivenSet],
 		query: QueryGroups | None = None,
 	) -> None:
-		params = resolve({name: getattr(self, name) for name in _parameter_names()}, self.kwargs)
+		params = resolve(self._own_values(), self.kwargs)
 		samples = as_samples(x, params.missing, fitting=True)
 		n_samples, n_features = samples.shape
 		if len(targets) != n_samples:
@@ -267,16 +221,16 @@ class XGBBase(Estimator):
 			params.eval_metric,
 			objective.metric,
 			disable_default=params.disable_default_eval_metric,
-			huber_slope=params.huber_slope or 1.0,
+			huber_slope=params.huber_slope,
 			alphas=params.quantile_alpha,
 			exponential_gain=params.ndcg_exp_gain,
 			ranks=query is not None,
 		)
-		sets = evaluation_sets(eval_sets, categories, params.missing, start)
+		sets = evaluation_sets(eval_sets, categories, params.missing, start, targets.shape[1])
 		evaluation = Evaluation(metrics, sets, params.early_stopping_rounds)
 
 		if not n_samples:
-			warnings.warn("Empty dataset at worker: 0", UserWarning, stacklevel=3)
+			warn_caller("Empty dataset at worker: 0", UserWarning)
 		data = TrainingData(samples, targets, weights, margins)
 		ensemble, gains = train(data, start, categories, params, objective, evaluation, rng)
 
@@ -318,13 +272,11 @@ class XGBBase(Estimator):
 			name,
 			kind=kind,
 			n_classes=n_classes,
-			scale_pos_weight=1.0 if params.scale_pos_weight is None else params.scale_pos_weight,
+			scale_pos_weight=params.scale_pos_weight,
 			max_delta_step=params.max_delta_step,
-			huber_slope=params.huber_slope or 1.0,
+			huber_slope=params.huber_slope,
 			quantile_alpha=params.quantile_alpha,
-			tweedie_variance_power=1.5
-			if params.tweedie_variance_power is None
-			else params.tweedie_variance_power,
+			tweedie_variance_power=params.tweedie_variance_power,
 		)
 
 	def _base_score(
@@ -351,7 +303,7 @@ class XGBBase(Estimator):
 			return np.full(n_outputs, 0.5)
 
 		if not len(targets):
-			if isinstance(self.objective, str) and self.objective in EMPTY_OBJECTIVES:
+			if objective.needs_samples:
 				raise ValueError(f"objective {self.objective!r} needs at least one sample")
 
 			return np.zeros(n_outputs)
@@ -368,7 +320,7 @@ class XGBBase(Estimator):
 		return self._evaluation
 
 	def _check_fitted(self) -> None:
-		if not hasattr(self, "_ensemble"):
+		if not self._is_fitted():
 			raise NotFittedError("need to call fit or load_model beforehand")
 
 	def _as_new_samples32(self, x: ArrayLike) -> np.ndarray:
@@ -414,11 +366,3 @@ class XGBBase(Estimator):
 		margins = as_margins(base_margin, len(samples), scores.shape[1])
 
 		return scores if margins is None else scores - self._ensemble.base + margins
-
-
-def _parameter_names() -> list[str]:
-	return [
-		name
-		for name, parameter in inspect.signature(XGBBase).parameters.items()
-		if parameter.kind is inspect.Parameter.KEYWORD_ONLY
-	]

@@ -1,6 +1,5 @@
 """K-means clustering."""
 
-import warnings
 from collections.abc import Callable
 from functools import partial
 from typing import Literal, Self
@@ -8,9 +7,10 @@ from typing import Literal, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.caller import warn_caller
 from minisk._core.estimator import Estimator
-from minisk._core.inputs import as_feature_names, as_matrix, as_nonnegative_weights
-from minisk._core.parameters import check_at_least, check_counts, check_enough_samples
+from minisk._core.inputs import as_flag, as_integer, as_matrix, as_nonnegative_weights, as_real
+from minisk._core.parameters import check_choice, check_enough_samples
 from minisk._core.random import Seed, as_generator
 from minisk.cluster._elkan import ElkanSearch
 from minisk.cluster._kmeans_plusplus import choose_indices, squared_norms
@@ -53,20 +53,12 @@ class KMeans(Estimator):
 		self, x: ArrayLike, y: ArrayLike | None = None, sample_weight: ArrayLike | None = None
 	) -> Self:
 		"""Find the cluster centers, keeping the best of ``n_init`` runs."""
-		x = as_matrix(x, copy=self.copy_x)
+		self._check_parameters()
+		x = as_matrix(x, copy=as_flag("copy_x", self.copy_x))
 		weights = as_nonnegative_weights(sample_weight, len(x))
-		given = self._check_parameters(x)
-
-		n_runs = self.n_init
-		if n_runs == "auto":
-			n_runs = 10 if callable(self.init) or _is_random(self.init) else 1
-		elif given is not None and n_runs > 1:
-			warnings.warn(
-				f"init gives the initial centers, so only 1 run is done instead of n_init={n_runs}",
-				RuntimeWarning,
-				stacklevel=2,
-			)
-			n_runs = 1
+		check_enough_samples(len(x), n_clusters=self.n_clusters)
+		given = self._given_centers(x)
+		n_runs = self._n_runs(given)
 
 		# Distances are more accurate around the mean, and the caller's array is put back after.
 		mean = x.mean(axis=0)
@@ -80,11 +72,10 @@ class KMeans(Estimator):
 		n_found = len(np.unique(best.labels))
 
 		if n_found < self.n_clusters:
-			warnings.warn(
+			warn_caller(
 				f"Only {n_found} distinct clusters were found for n_clusters={self.n_clusters}, "
 				"possibly because x has duplicate samples",
 				ConvergenceWarning,
-				stacklevel=2,
 			)
 
 		self.cluster_centers_ = best.centers + mean
@@ -127,34 +118,38 @@ class KMeans(Estimator):
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
 		"""Output feature names, which are ``kmeans0``, ``kmeans1``, ..."""
 		self._check_fitted()
-		as_feature_names(input_features, self.n_features_in_)
 
-		return np.array([f"kmeans{i}" for i in range(len(self.cluster_centers_))], dtype=object)
+		return self._numbered_names("kmeans", len(self.cluster_centers_), input_features)
 
-	def _check_parameters(self, x: np.ndarray) -> np.ndarray | None:
-		check_counts(n_clusters=self.n_clusters, max_iter=self.max_iter)
-
-		if self.n_init != "auto":
-			check_counts(n_init=self.n_init)
-
-		check_at_least(0, tol=self.tol)
-		check_enough_samples(len(x), n_clusters=self.n_clusters)
-
-		if self.algorithm not in ("lloyd", "elkan"):
-			raise ValueError(f"algorithm must be 'lloyd' or 'elkan', got {self.algorithm!r}")
-
-		if callable(self.init):
-			return None
-
+	def _check_parameters(self) -> None:
+		as_integer("n_clusters", self.n_clusters, low=1)
+		as_integer("max_iter", self.max_iter, low=1)
+		as_real("tol", self.tol, low=0)
+		check_choice("algorithm", self.algorithm, ("lloyd", "elkan"))
 		if isinstance(self.init, str):
-			if self.init not in ("k-means++", "random"):
-				raise ValueError(
-					f"init must be 'k-means++', 'random', an array or a function, got {self.init!r}"
-				)
+			check_choice("init", self.init, ("k-means++", "random"))
 
+	def _given_centers(self, x: np.ndarray) -> np.ndarray | None:
+		if callable(self.init) or isinstance(self.init, str):
 			return None
 
 		return _as_centers(self.init, self.n_clusters, x)
+
+	def _n_runs(self, given: np.ndarray | None) -> int:
+		if isinstance(self.n_init, str):
+			check_choice("n_init", self.n_init, ("auto",))
+			return 10 if callable(self.init) or _is_random(self.init) else 1
+
+		n_runs = as_integer("n_init", self.n_init, low=1)
+		if given is None or n_runs == 1:
+			return n_runs
+
+		warn_caller(
+			f"init gives the initial centers, so only 1 run is done instead of n_init={n_runs}",
+			RuntimeWarning,
+		)
+
+		return 1
 
 	def _run(
 		self, x: np.ndarray, weights: np.ndarray, given: np.ndarray | None, n_runs: int

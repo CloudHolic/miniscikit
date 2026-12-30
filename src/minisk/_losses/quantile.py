@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from minisk._core.inputs import as_real
 from minisk._losses.links import IdentityLink
 from minisk._losses.loss import sample_sums
 
@@ -10,10 +11,7 @@ class Quantile(IdentityLink):
 	"""Pinball loss, which weighs targets above the raw prediction by ``alpha``."""
 
 	def __init__(self, alpha: float) -> None:
-		if not 0 <= alpha <= 1:
-			raise ValueError(f"alpha must be in [0, 1], got {alpha}")
-
-		self.alpha = float(alpha)
+		self.alpha = as_real("alpha", alpha, low=0, high=1)
 
 	def loss(self, y_true: np.ndarray, raw: np.ndarray) -> np.ndarray:
 		"""Loss of each sample, summed over its outputs."""

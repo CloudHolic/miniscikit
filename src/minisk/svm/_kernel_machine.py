@@ -12,7 +12,7 @@ from minisk._core.caller import warn_caller
 from minisk._core.estimator import Estimator
 from minisk._core.inputs import as_flag, as_integer, as_matrix, as_real
 from minisk._core.parameters import check_choice
-from minisk.exceptions import ConvergenceWarning, NotFittedError
+from minisk.exceptions import ConvergenceWarning
 from minisk.svm._kernel_tables import Formula, FormulaName, FormulaTable, KernelTable, MatrixTable
 from minisk.svm._sequential_optimization import Options, Problem, optimize
 
@@ -50,6 +50,8 @@ class KernelMachine(Estimator):
 	intercept_: np.ndarray
 	fit_status_: int
 	shape_fit_: tuple[int, ...]
+	# A kernel function may take samples that have no features to count.
+	_fitted_attribute = "support_"
 
 	def __init__(
 		self,
@@ -158,7 +160,8 @@ class KernelMachine(Estimator):
 		if training.samples.ndim == 2:
 			self.n_features_in_ = training.samples.shape[1]
 
-		if not converged:
+	def _warn_unless_converged(self) -> None:
+		if self.fit_status_:
 			warn_caller(
 				f"The solver stopped after {self.max_iter} steps, try to scale the features",
 				ConvergenceWarning,
@@ -184,11 +187,6 @@ class KernelMachine(Estimator):
 			decisions[rows] = self._formula.between(samples[rows], self.support_vectors_) @ weights
 
 		return decisions + self.intercept_
-
-	def _check_fitted(self) -> None:
-		# A kernel function may take samples that have no features to count.
-		if not hasattr(self, "support_"):
-			raise NotFittedError(f"{type(self).__name__} is not fitted yet, call fit first")
 
 
 def _function_kernels(kernel: KernelFunction, a: np.ndarray, b: np.ndarray) -> np.ndarray:

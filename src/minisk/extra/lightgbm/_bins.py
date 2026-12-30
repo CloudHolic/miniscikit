@@ -44,7 +44,7 @@ class Bins:
 			kind = _missing_kind(column, params)
 			values = column if kind == NAN else np.nan_to_num(column, nan=0.0)
 			present = values[~np.isnan(values)]
-			uppers = numeric_uppers(present, int(max_bin) - (kind == NAN), params.min_data_in_bin)
+			uppers = _numeric_uppers(present, int(max_bin) - (kind == NAN), params.min_data_in_bin)
 			# With two bins the only split is between 0 and the rest, so 0 counts as a value.
 			if kind == ZERO_MISSING and len(uppers) <= 2:
 				kind = NONE
@@ -128,7 +128,7 @@ class Bins:
 		return both
 
 
-def numeric_uppers(values: np.ndarray, max_bin: int, min_data_in_bin: int) -> np.ndarray:
+def _numeric_uppers(values: np.ndarray, max_bin: int, min_data_in_bin: int) -> np.ndarray:
 	"""Upper end of each bin of ``values``, ending with inf."""
 	if max_bin == 1:
 		return np.array([np.inf])

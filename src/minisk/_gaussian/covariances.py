@@ -4,6 +4,8 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 
+from minisk._core.parameters import check_choice
+
 
 class CovarianceForm(ABC):
 	"""A restriction on the covariances, which also decides the shape they are stored in."""
@@ -213,3 +215,10 @@ def _standard_log_densities(whitened: list[np.ndarray], scales: np.ndarray) -> n
 	n_features = scales.shape[1]
 
 	return np.log(scales).sum(axis=1) - 0.5 * (n_features * np.log(2 * np.pi) + distances)
+
+
+def covariance_form(covariance_type: str) -> CovarianceForm:
+	"""The form with a name, which is that of the argument ``covariance_type``."""
+	check_choice("covariance_type", covariance_type, COVARIANCE_FORMS)
+
+	return COVARIANCE_FORMS[covariance_type]

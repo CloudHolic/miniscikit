@@ -12,7 +12,6 @@ from minisk._core.estimator import Estimator
 from minisk._core.inputs import (
 	as_columns,
 	as_distances,
-	as_feature_names,
 	as_flag,
 	as_flat,
 	as_integer,
@@ -22,7 +21,7 @@ from minisk._core.inputs import (
 	as_shaped,
 	as_vector,
 )
-from minisk._core.parameters import check_choice
+from minisk._core.parameters import check_choice, check_same_length
 from minisk._core.random import Seed, as_generator
 from minisk._distances.choice import MetricName
 from minisk._distances.metric import Metric
@@ -30,12 +29,13 @@ from minisk._neighbors.nearest import nearest_among, nearest_in_table, nearest_n
 from minisk._neighbors.pairs import distances_between
 from minisk.decomposition import PCA
 from minisk.extra.umap._curve import fit_curve
+from minisk.extra.umap._data import Finite, Knn, allowed_values, as_neighbors
 from minisk.extra.umap._density import DensityTerm, embedded_radii, log_radii
+from minisk.extra.umap._distances import as_named_metric, farthest
 from minisk.extra.umap._graph import Edges, neighbor_edges, symmetrized, with_self
 from minisk.extra.umap._inverse import samples_at
-from minisk.extra.umap._metrics import as_named_metric, farthest
 from minisk.extra.umap._separations import as_distance, as_separation, euclidean
-from minisk.extra.umap._start import spectral_start, stretched
+from minisk.extra.umap._start import spectral_start, start_among, stretched
 from minisk.extra.umap._targets import with_labels, with_targets
 from minisk.extra.umap._training import Forces, train
 
@@ -49,9 +49,6 @@ DENSMAP_EPOCHS = 200
 FEW_EPOCHS = 10
 
 INITS = "auto", "spectral", "tswspectral", "pca", "random"
-
-type Finite = bool | Literal["allow-nan"]
-type Knn = Sequence[ArrayLike | None]
 
 
 class UMAP(Estimator):
@@ -132,7 +129,7 @@ class UMAP(Estimator):
 		self, x: ArrayLike, y: ArrayLike | None = None, ensure_all_finite: Finite = True
 	) -> Self:
 		"""Find the positions of the samples, near those of similar targets if there are any."""
-		x = as_matrix(x, copy=True, **_allowed(ensure_all_finite))
+		x = as_matrix(x, copy=True, **allowed_values(ensure_all_finite))
 
 		return self._fit(x, y, self._as_init(len(x)))
 
@@ -148,7 +145,7 @@ class UMAP(Estimator):
 
 	def transform(self, x: ArrayLike, ensure_all_finite: Finite = True) -> np.ndarray:
 		"""Positions of new samples among those of the fitted ones, which stay in place."""
-		x = self._as_new_samples(x, **_allowed(ensure_all_finite))
+		x = self._as_new_samples(x, **allowed_values(ensure_all_finite))
 		if np.array_equal(x, self._given, equal_nan=True):
 			return self.embedding_
 
@@ -200,7 +197,7 @@ class UMAP(Estimator):
 
 	def update(self, x: ArrayLike, ensure_all_finite: Finite = True) -> None:
 		"""Add samples to the fitted ones and continue the layout with all of them."""
-		x = self._as_new_samples(x, **_allowed(ensure_all_finite))
+		x = self._as_new_samples(x, **allowed_values(ensure_all_finite))
 		if self._supervised:
 			raise ValueError("A model fitted with targets cannot be updated without them")
 		if self.metric == "precomputed" or self.precomputed_knn[0] is not None:
@@ -217,9 +214,8 @@ class UMAP(Estimator):
 	def get_feature_names_out(self, input_features: ArrayLike | None = None) -> np.ndarray:
 		"""Output feature names, which are ``umap0``, ``umap1``, ..."""
 		self._check_fitted()
-		as_feature_names(input_features, self.n_features_in_)
 
-		return np.array([f"umap{i}" for i in range(self.embedding_.shape[1])], dtype=object)
+		return self._numbered_names("umap", self.embedding_.shape[1], input_features)
 
 	def _fit(self, given: np.ndarray, y: ArrayLike | None, init: str | np.ndarray) -> Self:
 		n_components = as_integer("n_components", self.n_components, low=1)
@@ -305,7 +301,7 @@ class UMAP(Estimator):
 			n_neighbors = max(len(x) - 1, 2)
 
 		if self.precomputed_knn[0] is not None:
-			neighbors, distances = _as_knn(self.precomputed_knn, len(x), n_neighbors)
+			neighbors, distances = as_neighbors(self.precomputed_knn, len(x), n_neighbors)
 		elif len(x) == 1:
 			neighbors, distances = np.zeros((1, 2), dtype=np.intp), np.zeros((1, 2))
 		elif metric is None:
@@ -342,8 +338,7 @@ class UMAP(Estimator):
 			return with_labels(edges, as_vector(as_flat(y), n_samples)[chosen], weight)
 
 		targets = as_columns(y)
-		if len(targets) != n_samples:
-			raise ValueError(f"x has {n_samples} samples, but y has {len(targets)}")
+		check_same_length(len(targets), n_samples)
 		metric = as_named_metric("target_metric", self.target_metric, keywords, targets.shape[1])
 		n_neighbors = self.target_n_neighbors
 		if n_neighbors == -1:
@@ -381,18 +376,8 @@ class UMAP(Estimator):
 		)
 
 		positions = self.embedding_[self._placed]
-		totals = np.bincount(edges.rows, edges.weights, minlength=len(x))
-		start = np.full((len(x), positions.shape[1]), np.nan)
-		for dimension, values in enumerate(positions.T):
-			pulls = edges.weights * values[edges.columns]
-			sums = np.bincount(edges.rows, pulls, minlength=len(x))
-			np.divide(sums, totals, out=start[:, dimension], where=totals > 0)
 
-		# A sample equal to a fitted one starts at the same place.
-		rows, places = np.nonzero(distances == 0)
-		start[rows] = positions[neighbors[rows, places]]
-
-		return start, edges
+		return start_among(positions, neighbors, distances, edges), edges
 
 	def _check_placed(self) -> None:
 		if len(self._placed) == 0:
@@ -473,7 +458,7 @@ class UMAP(Estimator):
 
 		n_components = as_integer("n_components", self.n_components, low=1)
 
-		return as_shaped("init", self.init, (n_samples, n_components), np.dtype(np.float64))
+		return as_shaped("init", self.init, (n_samples, n_components))
 
 	def _start(
 		self,
@@ -494,40 +479,5 @@ class UMAP(Estimator):
 		return spectral_start(edges, samples, n_components, rng)
 
 
-def _allowed(ensure_all_finite: Finite) -> dict[str, bool]:
-	if ensure_all_finite not in (True, False, "allow-nan"):
-		raise ValueError(
-			f'ensure_all_finite must be a boolean or "allow-nan", got {ensure_all_finite!r}'
-		)
-
-	return {
-		"allow_nan": ensure_all_finite in (False, "allow-nan"),
-		"allow_infinity": ensure_all_finite is False,
-	}
-
-
 def _by_size(n_samples: int, choices: tuple[int, int]) -> int:
 	return choices[0] if n_samples <= MANY_SAMPLES else choices[1]
-
-
-def _as_knn(knn: Knn, n_samples: int, n_neighbors: int) -> tuple[np.ndarray, np.ndarray]:
-	"""The nearest ``n_neighbors`` of each sample from the given ones."""
-	if len(knn) not in (2, 3) or knn[1] is None or (len(knn) == 3 and knn[2] is not None):
-		raise ValueError("precomputed_knn must hold neighbors and distances, and then only None")
-
-	neighbors, distances = np.asarray(knn[0]), as_matrix(knn[1], allow_infinity=True)
-	if neighbors.shape != distances.shape or len(neighbors) != n_samples:
-		raise ValueError(
-			f"precomputed_knn must hold two arrays with {n_samples} rows, "
-			f"got shapes {neighbors.shape} and {distances.shape}"
-		)
-	if neighbors.shape[1] < n_neighbors:
-		raise ValueError(
-			f"precomputed_knn holds {neighbors.shape[1]} neighbors, but {n_neighbors} are needed"
-		)
-	if neighbors.dtype.kind not in "iu" or (neighbors < 0).any() or (neighbors >= n_samples).any():
-		raise ValueError("precomputed_knn must number the neighbors from 0")
-	if distances[:, 0].any() or (np.diff(distances) < 0).any():
-		raise ValueError("precomputed_knn must start with the sample itself and go by distance")
-
-	return neighbors[:, :n_neighbors], distances[:, :n_neighbors].astype(np.float64)

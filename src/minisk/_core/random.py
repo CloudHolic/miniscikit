@@ -8,7 +8,7 @@ MAX_SEED = np.iinfo(np.int32).max
 
 
 def as_generator(random_state: Seed) -> np.random.Generator:
-	"""Create a generator from a ``random_state`` argument."""
+	"""The generator that a ``random_state`` argument stands for."""
 	if isinstance(random_state, int | np.integer):
 		return np.random.default_rng(int(random_state))
 	if random_state is not None and not isinstance(random_state, np.random.RandomState):

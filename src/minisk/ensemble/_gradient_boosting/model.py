@@ -6,14 +6,16 @@ from typing import Any, Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from minisk._core.estimator import Estimator
-from minisk._core.inputs import as_flag, as_integer, as_nonnegative_weights, as_real
+from minisk._core.inputs import as_integer, as_nonnegative_weights, as_real
 from minisk._core.random import MAX_SEED, Seed, as_generator
-from minisk._trees.importance import impurity_decreases
+from minisk._losses.loss import Loss
+from minisk._trees.importance import impurity_decreases, normalized
+from minisk.ensemble._boosted_trees import BoostedTrees
 from minisk.ensemble._gradient_boosting.data import Samples, tree_values
 from minisk.ensemble._gradient_boosting.initial import InitialEstimator, fit_initial
 from minisk.ensemble._gradient_boosting.objectives import Objective
 from minisk.ensemble._gradient_boosting.training import Rounds, TrainingParams, train
+from minisk.ensemble._warm_start import check_n_features, check_n_trees, check_objective
 from minisk.model_selection import train_test_split
 from minisk.tree import DecisionTreeRegressor
 
@@ -22,7 +24,7 @@ type Monitor = Callable[[int, Any, dict[str, Any]], Any]
 type _Split = tuple[np.ndarray, np.ndarray, np.ndarray]
 
 
-class GradientBoosting(Estimator):
+class GradientBoosting(BoostedTrees):
 	"""Base of the estimators that add up trees, each fitted to the gradients of a loss."""
 
 	estimators_: np.ndarray
@@ -49,7 +51,6 @@ class GradientBoosting(Estimator):
 	random_state: Seed
 	max_features: MaxFeatures
 	max_leaf_nodes: int | None
-	warm_start: bool
 	validation_fraction: float
 	n_iter_no_change: int | None
 	tol: float
@@ -70,9 +71,12 @@ class GradientBoosting(Estimator):
 			[impurity_decreases(tree.tree_, self.n_features_in_) for tree in self.estimators_.flat],
 			axis=0,
 		)
-		total = totals.sum()
 
-		return totals / total if total > 0 else totals
+		return normalized(totals)
+
+	@property
+	def _loss(self) -> Loss:
+		return self._objective.loss
 
 	def _fit(
 		self,
@@ -86,20 +90,22 @@ class GradientBoosting(Estimator):
 	) -> None:
 		params = self._training_params()
 		n_estimators = as_integer("n_estimators", self.n_estimators, low=1)
+		init = self._as_initial(objective)
 		continued = self._continues()
 		if continued:
-			self._check_continued(n_estimators, x.shape[1], objective)
+			check_n_trees("n_estimators", n_estimators, "n_estimators_", self.n_estimators_)
+			check_n_features(x.shape[1], self.n_features_in_)
+			check_objective(objective, self._objective)
 
 		weights = as_nonnegative_weights(sample_weight, len(x))
 		drawn = as_generator(self.random_state).integers(MAX_SEED, size=n_estimators + 1)
 		split_seed, *seeds = drawn.tolist()
 		(x, y, weights), held_out = self._split(x, y, weights, split_seed, stratified=stratified)
 
-		init = (
-			self.init_
-			if continued
-			else self._fitted_init(objective, x, y, None if sample_weight is None else weights)
-		)
+		if continued:
+			init = self.init_
+		elif init != "zero":
+			fit_initial(init, x, y, None if sample_weight is None else weights)
 		rounds = self._rounds.copy() if continued else Rounds()
 
 		def samples(x: np.ndarray, y: np.ndarray, weights: np.ndarray) -> Samples:
@@ -177,33 +183,9 @@ class GradientBoosting(Estimator):
 
 		return kept, held_out
 
-	def _continues(self) -> bool:
-		return as_flag("warm_start", self.warm_start) and hasattr(self, "_rounds")
-
-	def _check_continued(self, n_estimators: int, n_features: int, objective: Objective) -> None:
-		if n_estimators < self.n_estimators_:
-			raise ValueError(
-				f"n_estimators={n_estimators} must be at least n_estimators_={self.n_estimators_} "
-				"when warm_start is True"
-			)
-		if n_features != self.n_features_in_:
-			raise ValueError(
-				f"warm_start needs the {self.n_features_in_} features of the last fit, "
-				f"got {n_features}"
-			)
-		if type(objective) is not type(self._objective):
-			raise ValueError("warm_start needs the loss of the last fit")
-
-	def _fitted_init(
-		self,
-		objective: Objective,
-		x: np.ndarray,
-		y: np.ndarray,
-		sample_weight: np.ndarray | None,
-	) -> InitialEstimator | Literal["zero"]:
+	def _as_initial(self, objective: Objective) -> InitialEstimator | Literal["zero"]:
 		init = objective.prior() if self.init is None else self.init
 		if isinstance(init, InitialEstimator):
-			fit_initial(init, x, y, sample_weight)
 			return init
 		if isinstance(init, str) and init == "zero":
 			return "zero"

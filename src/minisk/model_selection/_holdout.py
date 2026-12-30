@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.inputs import as_flag, as_real
 from minisk._core.random import Seed, as_generator
 
 
@@ -18,7 +19,7 @@ def train_test_split(
 	shuffle: bool = True,
 	stratify: ArrayLike | None = None,
 ) -> list[Any]:
-	"""Split every array into training and test samples, returned as alternating list items."""
+	"""Training and test samples of each array, in turn."""
 	if not arrays:
 		raise ValueError("Expected at least one array")
 
@@ -30,6 +31,7 @@ def train_test_split(
 
 	n_train, n_test = _split_sizes(n_samples, train_size, test_size)
 	rng = as_generator(random_state)
+	shuffle = as_flag("shuffle", shuffle)
 
 	if groups is None:
 		order = rng.permutation(n_samples) if shuffle else np.arange(n_samples)
@@ -46,11 +48,13 @@ def _split_sizes(
 	n_samples: int, train_size: float | None, test_size: float | None
 ) -> tuple[int, int]:
 	if train_size is None:
-		n_test = _count(0.25 if test_size is None else test_size, n_samples, ceil)
+		n_test = _count("test_size", 0.25 if test_size is None else test_size, n_samples, ceil)
 		n_train = n_samples - n_test
 	else:
-		n_train = _count(train_size, n_samples, floor)
-		n_test = n_samples - n_train if test_size is None else _count(test_size, n_samples, ceil)
+		n_train = _count("train_size", train_size, n_samples, floor)
+		n_test = n_samples - n_train
+		if test_size is not None:
+			n_test = _count("test_size", test_size, n_samples, ceil)
 
 	if n_train < 1 or n_test < 1 or n_train + n_test > n_samples:
 		raise ValueError(f"Cannot split {n_samples} samples into {n_train} and {n_test}")
@@ -58,14 +62,13 @@ def _split_sizes(
 	return n_train, n_test
 
 
-def _count(size: float, n_samples: int, rounding: Callable[[float], int]) -> int:
+def _count(name: str, size: float, n_samples: int, rounding: Callable[[float], int]) -> int:
 	if isinstance(size, int | np.integer):
 		return int(size)
 
-	if not 0 < size < 1:
-		raise ValueError(f"A fraction of the samples must be between 0 and 1, got {size}")
+	fraction = as_real(name, size, low=0, high=1, open_low=True, open_high=True)
 
-	return rounding(size * n_samples)
+	return rounding(fraction * n_samples)
 
 
 def _stratified_split(
@@ -76,8 +79,11 @@ def _stratified_split(
 	if groups.dtype.kind == "f" and not np.isfinite(groups).all():
 		raise ValueError("stratify contains NaN or infinity")
 
-	axis = None if groups.ndim == 1 else 0
-	_, classes, sizes = np.unique(groups, axis=axis, return_inverse=True, return_counts=True)
+	if groups.ndim == 2:
+		# Rows of objects cannot be compared, but the places of their values can.
+		columns = [np.unique(column, return_inverse=True)[1] for column in groups.T]
+		groups = np.unique(np.stack(columns, axis=1), axis=0, return_inverse=True)[1]
+	_, classes, sizes = np.unique(groups, return_inverse=True, return_counts=True)
 
 	if sizes.min() < 2:
 		raise ValueError("stratify needs at least 2 samples of each class")

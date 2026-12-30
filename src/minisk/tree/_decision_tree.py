@@ -13,17 +13,19 @@ from minisk._core.inputs import (
 	as_categorical_mask,
 	as_columns,
 	as_directions,
+	as_integer,
 	as_matrix,
 	as_nonnegative_weights,
+	as_real,
 )
 from minisk._core.labels import as_class_codes
-from minisk._core.parameters import check_at_least, check_choice, check_counts
+from minisk._core.parameters import check_choice, check_same_length
 from minisk._core.random import Seed, as_generator
 from minisk._trees.absolute import AbsoluteMeasure
 from minisk._trees.candidates import TreeSplitRules
 from minisk._trees.categories import CategoryCodes
 from minisk._trees.growth import TreeGrowthRules, grow_greedy
-from minisk._trees.importance import impurity_decreases
+from minisk._trees.importance import impurity_decreases, normalized
 from minisk._trees.measures import Measure
 from minisk._trees.objectives import Entropy, Gini, Poisson, SquaredError
 from minisk._trees.pruning import prune, pruning_path
@@ -90,10 +92,8 @@ class _DecisionTree(Estimator):
 	def feature_importances_(self) -> np.ndarray:
 		"""Normalized impurity decrease from the splits on each feature."""
 		self._check_fitted()
-		importances = impurity_decreases(self.tree_, self.n_features_in_)
-		total = importances.sum()
 
-		return importances / total if total > 0 else importances
+		return normalized(impurity_decreases(self.tree_, self.n_features_in_))
 
 	def _grow(
 		self,
@@ -148,21 +148,12 @@ class _DecisionTree(Estimator):
 
 	def _rules(self, n_samples: int, n_features: int) -> tuple[TreeGrowthRules, int]:
 		if self.max_depth is not None:
-			check_counts(max_depth=self.max_depth)
-		if self.max_leaf_nodes is not None and not (
-			isinstance(self.max_leaf_nodes, int | np.integer) and self.max_leaf_nodes >= 2
-		):
-			raise ValueError(
-				f"max_leaf_nodes must be None or at least 2, got {self.max_leaf_nodes!r}"
-			)
-		if not 0 <= self.min_weight_fraction_leaf <= 0.5:
-			raise ValueError(
-				f"min_weight_fraction_leaf must be in [0, 0.5], got {self.min_weight_fraction_leaf}"
-			)
-
-		check_at_least(
-			0, min_impurity_decrease=self.min_impurity_decrease, ccp_alpha=self.ccp_alpha
-		)
+			as_integer("max_depth", self.max_depth, low=1)
+		if self.max_leaf_nodes is not None:
+			as_integer("max_leaf_nodes", self.max_leaf_nodes, low=2)
+		as_real("min_weight_fraction_leaf", self.min_weight_fraction_leaf, low=0, high=0.5)
+		as_real("min_impurity_decrease", self.min_impurity_decrease, low=0)
+		as_real("ccp_alpha", self.ccp_alpha, low=0)
 
 		split_size = _as_count(
 			"min_samples_split", self.min_samples_split, n_samples, 2, closed=True
@@ -235,7 +226,7 @@ class DecisionTreeClassifier(LogProbabilityClassifier, _DecisionTree):
 
 		x = as_matrix(x, allow_nan=True)
 		classes, codes = as_class_codes(y)
-		_check_same_length(x, codes)
+		check_same_length(len(codes), len(x))
 
 		weights = as_nonnegative_weights(sample_weight, len(x))
 		weights = weights * class_sample_weights(self.class_weight, classes, codes)
@@ -314,7 +305,7 @@ class DecisionTreeRegressor(Regressor, _DecisionTree):
 
 		x = as_matrix(x, allow_nan=True)
 		targets = as_columns(y).astype(np.float64)
-		_check_same_length(x, targets)
+		check_same_length(len(targets), len(x))
 		weights = as_nonnegative_weights(sample_weight, len(x))
 
 		if self.criterion == "poisson":
@@ -348,11 +339,6 @@ def _check_poisson_targets(targets: np.ndarray, weights: np.ndarray) -> None:
 		raise ValueError("Poisson regression needs non-negative targets")
 	if (weights @ targets <= 0).any():
 		raise ValueError("Poisson regression needs targets with a positive weighted sum")
-
-
-def _check_same_length(x: np.ndarray, targets: np.ndarray) -> None:
-	if len(targets) != len(x):
-		raise ValueError(f"y has {len(targets)} samples, but x has {len(x)}")
 
 
 def _as_count(name: str, value: float, n_samples: int, minimum: int, *, closed: bool) -> int:

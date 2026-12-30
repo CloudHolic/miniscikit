@@ -102,7 +102,8 @@ class HistGradientBoostingRegressor(Regressor, HistGradientBoosting):
 
 		data = Samples(x, as_targets(y, len(x)), weights)
 		given = as_validation_samples(x_val, y_val, sample_weight_val, x.shape[1], as_targets)
-		self._fit(data, given, objective, stratified=False)
+		with self._restored_on_error():
+			self._fit(data, given, objective, stratified=False)
 
 		return self
 
@@ -119,7 +120,7 @@ class HistGradientBoostingRegressor(Regressor, HistGradientBoosting):
 		return y
 
 	def _predicted(self, raw: np.ndarray) -> np.ndarray:
-		return self._objective.loss.inverse_link(raw[:, 0])
+		return self._loss.inverse_link(raw[:, 0])
 
 	def _as_objective(self) -> Objective:
 		level = self.quantile

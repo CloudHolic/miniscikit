@@ -9,10 +9,17 @@ from numpy.typing import ArrayLike
 from minisk._core.caller import warn_caller
 from minisk._core.estimator import Regressor
 from minisk._core.inputs import as_columns, as_flag, as_integer, as_real
+from minisk._core.parameters import check_same_length
 from minisk._core.random import Seed, as_generator
 from minisk._linalg.triangular import invert_lower, solve_factored, solve_lower
 from minisk.gaussian_process._gaussian_process import GaussianProcess, as_samples
-from minisk.gaussian_process._theta_search import Optimizer, most_likely_kernel, starting_kernel
+from minisk.gaussian_process._theta_search import (
+	Optimizer,
+	covariance_of,
+	kernel_at,
+	most_likely_kernel,
+	starting_kernel,
+)
 from minisk.gaussian_process.kernels import Kernel
 
 
@@ -23,7 +30,6 @@ class GaussianProcessRegressor(GaussianProcess, Regressor):
 	y_train_: np.ndarray
 	l_: np.ndarray
 	alpha_: np.ndarray
-	log_marginal_likelihood_value_: float
 
 	def __init__(
 		self,
@@ -52,8 +58,7 @@ class GaussianProcessRegressor(GaussianProcess, Regressor):
 		copy = as_flag("copy_x_train", self.copy_x_train)
 		samples = as_samples(x, kernel, copy=copy)
 		targets = as_columns(y).astype(np.float64)
-		if len(targets) != len(samples):
-			raise ValueError(f"y has {len(targets)} samples, but x has {len(samples)}")
+		check_same_length(len(targets), len(samples))
 		if self._n_targets() not in (None, targets.shape[1]):
 			raise ValueError(f"n_targets is {self.n_targets}, but y has {targets.shape[1]} columns")
 
@@ -161,30 +166,15 @@ class GaussianProcessRegressor(GaussianProcess, Regressor):
 		]
 		return np.stack(draws, axis=1)
 
-	def log_marginal_likelihood(
-		self,
-		theta: ArrayLike | None = None,
-		eval_gradient: bool = False,
-		clone_kernel: bool = True,
-	) -> float | tuple[float, np.ndarray]:
-		"""Log likelihood of the training data under the kernel with the given ``theta``."""
-		self._check_fitted()
-		if theta is None:
-			if eval_gradient:
-				raise ValueError("The gradient needs a value of theta")
-			return self.log_marginal_likelihood_value_
-
-		kernel = self.kernel_
-		if clone_kernel:
-			kernel = kernel.clone_with_theta(theta)
-		else:
-			kernel.theta = theta
+	def _likelihood_at(
+		self, theta: ArrayLike, *, eval_gradient: bool, clone_kernel: bool
+	) -> tuple[float, np.ndarray]:
+		kernel = kernel_at(self.kernel_, theta, clone=clone_kernel)
 		targets = self.y_train_.reshape(len(self.x_train_), -1)
-		value, gradient = _log_likelihood(
+
+		return _log_likelihood(
 			kernel, self.x_train_, targets, self._noise, eval_gradient=eval_gradient
 		)
-
-		return (value, gradient) if eval_gradient else value
 
 	def _n_targets(self) -> int | None:
 		return None if self.n_targets is None else as_integer("n_targets", self.n_targets, low=1)
@@ -219,11 +209,7 @@ def _log_likelihood(
 	*,
 	eval_gradient: bool,
 ) -> tuple[float, np.ndarray]:
-	if eval_gradient:
-		covariance, derivatives = kernel(samples, eval_gradient=True)
-	else:
-		covariance, derivatives = kernel(samples), np.empty((0, 0, 0))
-
+	covariance, derivatives = covariance_of(kernel, samples, eval_gradient=eval_gradient)
 	try:
 		lower = np.linalg.cholesky(_with_noise(covariance, noise))
 	except np.linalg.LinAlgError:

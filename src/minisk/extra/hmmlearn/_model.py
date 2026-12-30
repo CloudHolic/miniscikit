@@ -11,7 +11,8 @@ from minisk._core.estimator import Estimator
 from minisk._core.inputs import as_integer, as_matrix, as_real, as_shaped
 from minisk._core.parameters import check_choice, check_enough_samples, check_probabilities
 from minisk._core.random import Seed, as_generator
-from minisk._gaussian.covariances import COVARIANCE_FORMS, CovarianceForm
+from minisk._gaussian.covariances import covariance_form
+from minisk._gaussian.sampling import gaussian_samples
 from minisk.cluster import KMeans
 from minisk.exceptions import NotFittedError
 from minisk.extra.hmmlearn._data import sequences_of
@@ -31,8 +32,8 @@ from minisk.extra.hmmlearn._priors import (
 )
 from minisk.extra.hmmlearn._training import Parameters, train
 
-_ATTRIBUTES = {"s": "startprob_", "t": "transmat_", "m": "means_", "c": "_covars"}
-_DECODERS = ("viterbi", "map")
+ATTRIBUTES = {"s": "startprob_", "t": "transmat_", "m": "means_", "c": "_covars"}
+DECODERS = ("viterbi", "map")
 
 
 class GaussianHMM(Estimator):
@@ -92,7 +93,11 @@ class GaussianHMM(Estimator):
 		self._check_set("_covars", "means_")
 		covariances = self._as_covariances(self._covars, self.n_features)
 
-		return self._form().matrices(covariances, self.n_components, self.n_features).copy()
+		return (
+			covariance_form(self.covariance_type)
+			.matrices(covariances, self.n_components, self.n_features)
+			.copy()
+		)
 
 	@covars_.setter
 	def covars_(self, values: ArrayLike) -> None:
@@ -103,11 +108,11 @@ class GaussianHMM(Estimator):
 		monitor = ConvergenceMonitor(
 			as_real("tol", self.tol), as_integer("n_iter", self.n_iter, low=0)
 		)
-		check_choice("covariance_type", self.covariance_type, COVARIANCE_FORMS)
-		check_choice("algorithm", self.algorithm, _DECODERS)
+		covariance_form(self.covariance_type)
+		check_choice("algorithm", self.algorithm, DECODERS)
 		forward_backward = self._forward_backward()
 		for name, letters in (("params", self.params), ("init_params", self.init_params)):
-			if not isinstance(letters, str) or not set(letters) <= set(_ATTRIBUTES):
+			if not isinstance(letters, str) or not set(letters) <= set(ATTRIBUTES):
 				raise ValueError(f"{name} must hold only the letters of 'stmc', got {letters!r}")
 
 		x = as_matrix(x).astype(np.float64)
@@ -148,7 +153,7 @@ class GaussianHMM(Estimator):
 	) -> tuple[float, np.ndarray]:
 		"""Log probability of the decoded states together with the samples, and the states."""
 		algorithm = self.algorithm if algorithm is None else algorithm
-		check_choice("algorithm", algorithm, _DECODERS)
+		check_choice("algorithm", algorithm, DECODERS)
 		forward_backward = self._forward_backward()
 
 		parameters, log_densities = self._observe(x, lengths)
@@ -224,10 +229,8 @@ class GaussianHMM(Estimator):
 			states[t] = state
 
 		matrices = parameters.form.matrices(parameters.covariances, n_components, n_features)
-		factors = np.linalg.cholesky(matrices)
-		noise = rng.standard_normal((n_samples, n_features))
 
-		return parameters.means[states] + np.einsum("nij,nj->ni", factors[states], noise), states
+		return gaussian_samples(parameters.means, matrices, states, rng), states
 
 	def get_stationary_distribution(self) -> np.ndarray:
 		"""Probabilities of the states that a transition leaves unchanged."""
@@ -245,11 +248,6 @@ class GaussianHMM(Estimator):
 	def _n_states(self) -> int:
 		return as_integer("n_components", self.n_components, low=1)
 
-	def _form(self) -> CovarianceForm:
-		check_choice("covariance_type", self.covariance_type, COVARIANCE_FORMS)
-
-		return COVARIANCE_FORMS[self.covariance_type]
-
 	def _forward_backward(self) -> ForwardBackward:
 		check_choice("implementation", self.implementation, FORWARD_BACKWARD)
 
@@ -261,16 +259,16 @@ class GaussianHMM(Estimator):
 				raise NotFittedError(f"{name.strip('_')} is not set, call fit or set it first")
 
 	def _as_covariances(self, values: ArrayLike, n_features: int) -> np.ndarray:
-		form = self._form()
+		form = covariance_form(self.covariance_type)
 		n_components = self._n_states()
 		shape = form.shape(n_components, n_features)
-		covariances = as_shaped("covars_", values, shape, np.dtype(np.float64))
+		covariances = as_shaped("covars_", values, shape)
 		form.check("covars_", covariances)
 
 		return covariances
 
 	def _as_probabilities(self, name: str, shape: tuple[int, ...]) -> np.ndarray:
-		probabilities = as_shaped(name, getattr(self, name), shape, np.dtype(np.float64))
+		probabilities = as_shaped(name, getattr(self, name), shape)
 		check_probabilities(name, probabilities)
 
 		return probabilities
@@ -281,10 +279,10 @@ class GaussianHMM(Estimator):
 		n_features = self.n_features
 
 		return Parameters(
-			self._form(),
+			covariance_form(self.covariance_type),
 			self._as_probabilities("startprob_", (n_components,)),
 			self._as_probabilities("transmat_", (n_components, n_components)),
-			as_shaped("means_", self.means_, (n_components, n_features), np.dtype(np.float64)),
+			as_shaped("means_", self.means_, (n_components, n_features)),
 			self._as_covariances(self._covars, n_features),
 		)
 
@@ -295,7 +293,7 @@ class GaussianHMM(Estimator):
 			"s": n_components - 1,
 			"t": n_components * (n_components - 1),
 			"m": n_components * n_features,
-			"c": self._form().n_parameters(n_components, n_features),
+			"c": covariance_form(self.covariance_type).n_parameters(n_components, n_features),
 		}
 
 	def _priors(self, n_features: int) -> Priors:
@@ -321,10 +319,10 @@ class GaussianHMM(Estimator):
 		n_components, n_features = self._n_states(), x.shape[1]
 		min_covar = as_real("min_covar", self.min_covar, low=0)
 		rng = as_generator(self.random_state)
-		form = self._form()
+		form = covariance_form(self.covariance_type)
 
-		present = {letter for letter, name in _ATTRIBUTES.items() if hasattr(self, name)}
-		replaced = [letter for letter in _ATTRIBUTES if letter in present & set(self.init_params)]
+		present = {letter for letter, name in ATTRIBUTES.items() if hasattr(self, name)}
+		replaced = [letter for letter in ATTRIBUTES if letter in present & set(self.init_params)]
 		if replaced:
 			warn_caller(
 				f"The parameters {', '.join(replaced)} are already set, but they start again "
@@ -344,7 +342,7 @@ class GaussianHMM(Estimator):
 			transitions = rng.dirichlet(even, n_components)
 		if "m" in kept:
 			shape = n_components, n_features
-			means = as_shaped("means_", self.means_, shape, np.dtype(np.float64))
+			means = as_shaped("means_", self.means_, shape)
 		else:
 			check_enough_samples(len(x), n_components=n_components)
 			seed = int(rng.integers(2**32))

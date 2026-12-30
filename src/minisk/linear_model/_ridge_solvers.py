@@ -8,17 +8,17 @@ from minisk._optimize.minimum import Minimum
 from minisk.linear_model._averaged_gradient import averaged_gradient
 
 
-def solve_svd(x: np.ndarray, y: np.ndarray, alphas: np.ndarray) -> np.ndarray:
-	"""Coefficients from the singular values, of the smallest norm if there is no penalty."""
+def solve_svd(x: np.ndarray, y: np.ndarray, alphas: np.ndarray) -> list[Minimum]:
+	"""Minimum for each target from the singular values, the one of the smallest norm."""
 	u, s, vt = np.linalg.svd(x, full_matrices=False)
 	kept = s > np.finfo(x.dtype).eps * max(x.shape) * s[0]
 	u, s, vt = u[:, kept], s[kept], vt[kept]
 
-	return (y.T @ u * (s / (s**2 + alphas[:, np.newaxis]))) @ vt
+	return _exact((y.T @ u * (s / (s**2 + alphas[:, np.newaxis]))) @ vt)
 
 
-def solve_cholesky(x: np.ndarray, y: np.ndarray, alphas: np.ndarray) -> np.ndarray | None:
-	"""Coefficients from the normal equations, or None if they are singular."""
+def solve_cholesky(x: np.ndarray, y: np.ndarray, alphas: np.ndarray) -> list[Minimum] | None:
+	"""Minimum for each target from the normal equations, or None if they are singular."""
 	wide = x.shape[0] < x.shape[1]
 	matrix, right = (x.T, y) if wide else (x, x.T @ y)
 	gram = matrix.T @ matrix
@@ -31,17 +31,17 @@ def solve_cholesky(x: np.ndarray, y: np.ndarray, alphas: np.ndarray) -> np.ndarr
 		same = alphas == alpha
 		solution[:, same] = np.linalg.solve(system, right[:, same])
 
-	return (x.T @ solution if wide else solution).T
+	return _exact((x.T @ solution if wide else solution).T)
 
 
 def solve_conjugate_gradient(
 	x: np.ndarray, y: np.ndarray, alphas: np.ndarray, *, tol: float, max_iter: int | None
-) -> np.ndarray:
-	"""Coefficients by conjugate gradients on the normal equations."""
+) -> list[Minimum]:
+	"""Minimum for each target by conjugate gradients on the normal equations."""
 	wide = x.shape[0] < x.shape[1]
 	matrix, right = (x.T, y) if wide else (x, x.T @ y)
 
-	solutions = [
+	found = [
 		conjugate_gradient(
 			lambda v, alpha=alpha: matrix.T @ (matrix @ v) + alpha * v,
 			b,
@@ -51,22 +51,25 @@ def solve_conjugate_gradient(
 		for alpha, b in zip(alphas, right.T, strict=True)
 	]
 
-	return np.stack(solutions) @ x if wide else np.stack(solutions)
+	solutions = np.stack([solution for solution, _, _ in found])
+	coefficients = solutions @ x if wide else solutions
+
+	return [
+		Minimum(row, n_iter, converged)
+		for row, (_, n_iter, converged) in zip(coefficients, found, strict=True)
+	]
 
 
 def solve_lsqr(
 	x: np.ndarray, y: np.ndarray, alphas: np.ndarray, *, tol: float, max_iter: int | None
-) -> tuple[np.ndarray, np.ndarray]:
-	"""Coefficients by bidiagonalization, and the iterations of each target."""
+) -> list[Minimum]:
+	"""Minimum for each target by bidiagonalization."""
 	limit = 2 * x.shape[1] if max_iter is None else max_iter
-	solutions = [
-		lsqr(x, target, damp=float(np.sqrt(alpha)), tol=tol, max_iter=limit)
+
+	return [
+		Minimum(*lsqr(x, target, damp=float(np.sqrt(alpha)), tol=tol, max_iter=limit))
 		for alpha, target in zip(alphas, y.T, strict=True)
 	]
-
-	return np.stack([found for found, _ in solutions]), np.array(
-		[n_iter for _, n_iter in solutions]
-	)
 
 
 def solve_averaged_gradient(
@@ -113,6 +116,10 @@ def solve_nonnegative(
 		)
 		for alpha, target in zip(alphas, y.T, strict=True)
 	]
+
+
+def _exact(coefficients: np.ndarray) -> list[Minimum]:
+	return [Minimum(row, 1, True) for row in coefficients]
 
 
 def _value_and_gradient(

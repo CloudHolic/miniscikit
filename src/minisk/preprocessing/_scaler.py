@@ -52,7 +52,7 @@ class StandardScaler(Estimator):
 		return self.fit(x, y, **fit_params).transform(x)
 
 	def transform(self, x: ArrayLike, copy: bool | None = None) -> np.ndarray:
-		"""Standardize the samples, in place if ``copy`` is False and the dtype allows it."""
+		"""Standardized samples, in place if ``copy`` is False and the dtype allows it."""
 		x = self._as_new_samples(x, allow_nan=True, copy=self.copy if copy is None else copy)
 		if self.with_mean:
 			x -= self.mean_
@@ -62,7 +62,7 @@ class StandardScaler(Estimator):
 		return x
 
 	def inverse_transform(self, x: ArrayLike, copy: bool | None = None) -> np.ndarray:
-		"""Map standardized samples back to the original scale."""
+		"""Samples on the original scale, from standardized ones."""
 		x = self._as_new_samples(x, allow_nan=True, copy=self.copy if copy is None else copy)
 		if self.with_std:
 			x *= self.scale_

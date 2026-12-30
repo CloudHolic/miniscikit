@@ -22,6 +22,14 @@ def leaf_nodes(tree: Tree) -> np.ndarray:
 	return np.array(found)
 
 
+def leaf_numbers(tree: Tree, leaves: np.ndarray) -> np.ndarray:
+	"""Number of each node among the ``leaves``, which only those have."""
+	numbers = np.empty(tree.node_count, dtype=np.int64)
+	numbers[leaves] = np.arange(len(leaves))
+
+	return numbers
+
+
 def finished(
 	tree: Tree,
 	numbers: np.ndarray,

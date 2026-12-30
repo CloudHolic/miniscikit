@@ -12,7 +12,7 @@ from minisk.gaussian_process.kernels._hyperparameter import DEFAULT_BOUNDS, Boun
 from minisk.gaussian_process.kernels._kernel import DifferentiableKernel, stack_free
 from minisk.metrics.pairwise import pairwise_kernels
 
-_STEP = 1e-5
+STEP = 1e-5
 
 
 class PairwiseKernel(DifferentiableKernel):
@@ -56,9 +56,9 @@ class PairwiseKernel(DifferentiableKernel):
 			return values, stack_free([], len(values))
 
 		# The metric may be a function, whose derivative is unknown.
-		above = self._kernels(samples, None, math.exp(_STEP))
-		below = self._kernels(samples, None, math.exp(-_STEP))
-		slopes = (above - below) / (2 * _STEP)
+		above = self._kernels(samples, None, math.exp(STEP))
+		below = self._kernels(samples, None, math.exp(-STEP))
+		slopes = (above - below) / (2 * STEP)
 
 		return values, stack_free([(self.hyperparameter_gamma, slopes)], len(values))
 

@@ -72,11 +72,8 @@ def solve_newton_descent(
 
 def solve_averaged_gradient(
 	objective: LogisticObjective,
-	x: np.ndarray,
 	start: np.ndarray,
 	*,
-	l1: float,
-	l2: float,
 	unbiased: bool,
 	tol: float,
 	max_iter: int,
@@ -85,13 +82,13 @@ def solve_averaged_gradient(
 	"""Minimum by stochastic average gradients."""
 	shaped = start if objective.n_outputs == 1 else start.reshape(objective.n_outputs, -1).T
 	reached = averaged_gradient(
-		x,
+		objective.rows,
 		objective.row_derivative,
 		shaped,
 		curvatures=objective.row_curvatures(),
-		l1=l1,
-		l2=l2,
-		fit_intercept=len(shaped) > x.shape[1],
+		l1=float(objective.l1[0]),
+		l2=float(objective.l2[0]),
+		with_intercept=objective.fit_intercept,
 		unbiased=unbiased,
 		tol=tol,
 		max_iter=max_iter,

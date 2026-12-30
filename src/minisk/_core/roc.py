@@ -13,8 +13,9 @@ def ranked_totals(
 
 	# Samples with equal scores cannot be separated, so the curve only has a point after the last.
 	ends = np.flatnonzero(np.diff(scores[order], append=-np.inf))
-	true = np.cumsum(np.where(positive[order], weights[order], 0.0))[ends]
-	false = np.cumsum(np.where(positive[order], 0.0, weights[order]))[ends]
+	# A sample may also be positive in part.
+	true = np.cumsum((weights * positive)[order])[ends]
+	false = np.cumsum((weights * (1 - positive))[order])[ends]
 
 	return np.concatenate([[0.0], true]), np.concatenate([[0.0], false])
 

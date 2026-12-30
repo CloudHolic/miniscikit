@@ -8,13 +8,14 @@ from minisk._boosting.ensemble import TreeEnsemble
 from minisk._boosting.leaf_values import with_values
 from minisk._boosting.linear_leaves import LinearLeaves
 from minisk._boosting.raw_scores import RawScores
+from minisk._core.inputs import as_single
 from minisk._trees.growth import grow_greedy
 from minisk._trees.histogram import HistogramSplits
 from minisk._trees.structure import Tree
 from minisk.extra.lightgbm._bins import Bins
 from minisk.extra.lightgbm._constraints import SplitConstraints
-from minisk.extra.lightgbm._dart import Dropout
-from minisk.extra.lightgbm._data import TrainingData, as_init_scores, as_single
+from minisk.extra.lightgbm._data import TrainingData, as_init_scores
+from minisk.extra.lightgbm._dropout import Dropout
 from minisk.extra.lightgbm._evaluation import Evaluation
 from minisk.extra.lightgbm._features import drawn
 from minisk.extra.lightgbm._growth import LGBMGrowthRules

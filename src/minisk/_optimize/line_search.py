@@ -7,6 +7,11 @@ import numpy as np
 
 type Objective = Callable[[np.ndarray], tuple[float, np.ndarray]]
 
+# Shares of the first slope that the value has to follow and that may be left at the end.
+DECREASE, CURVATURE = 1e-3, 0.9
+# Relative width at which an interval is too narrow to search on.
+WIDTH = 0.1
+
 
 @dataclass(frozen=True)
 class Point:
@@ -31,14 +36,11 @@ def line_search(
 	*,
 	step: float,
 	max_step: float,
-	decrease: float = 1e-3,
-	curvature: float = 0.9,
-	width: float = 0.1,
-	max_evaluations: int = 20,
+	max_evaluations: int,
 ) -> Point | None:
 	"""Point along ``direction`` that meets the strong Wolfe conditions, or None if not found."""
 	slope = float(start.gradient @ direction)
-	required = decrease * slope
+	required = DECREASE * slope
 
 	best = other = _Trial(0.0, start.value, slope)
 	bracketed, first_stage = False, True
@@ -57,11 +59,11 @@ def line_search(
 		trial = _Trial(step, value, float(gradient @ direction))
 		bound = start.value + step * required
 
-		if value <= bound and abs(trial.slope) <= -curvature * slope:
+		if value <= bound and abs(trial.slope) <= -CURVATURE * slope:
 			return point
 		if step == max_step and value <= bound and trial.slope <= required:
 			return point
-		if bracketed and (step <= low or step >= high or high - low <= width * high):
+		if bracketed and (step <= low or step >= high or high - low <= WIDTH * high):
 			return point if value <= start.value else None
 
 		first_stage = first_stage and not (value <= bound and trial.slope >= 0)
@@ -81,7 +83,7 @@ def line_search(
 			low, high = step + 1.1 * (step - best.step), step + 4 * (step - best.step)
 
 		step = min(max(step, 0.0), max_step)
-		if bracketed and (step <= low or step >= high or high - low <= width * high):
+		if bracketed and (step <= low or step >= high or high - low <= WIDTH * high):
 			step = best.step
 
 	return None

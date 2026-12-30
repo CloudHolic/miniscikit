@@ -2,7 +2,15 @@
 
 import numpy as np
 
-from minisk._trees.growth import Choice, FeatureBests, NodeContext, NodeSummary, Split
+from minisk._trees.growth import (
+	Choice,
+	FeatureBests,
+	GrowthRules,
+	NodeContext,
+	NodeSummary,
+	Split,
+)
+from minisk._trees.interactions import allowed_features
 from minisk._trees.monotonic import Bounds
 from minisk._trees.structure import Tree
 from minisk.extra.lightgbm._constraints import SplitConstraints
@@ -10,7 +18,7 @@ from minisk.extra.lightgbm._features import drawn
 from minisk.extra.lightgbm._monotone import MonotoneRanges, penalty_factor
 
 
-class LGBMGrowthRules:
+class LGBMGrowthRules(GrowthRules):
 	"""Growth of one tree, which numbers its leaves and keeps the features left out below."""
 
 	def __init__(
@@ -26,7 +34,7 @@ class LGBMGrowthRules:
 		self.allowed = features
 		self.constraints = constraints
 		self.node_fraction = node_fraction
-		self.num_leaves = num_leaves
+		self.max_leaves = num_leaves
 		self.max_depth = max_depth
 		self.min_gain = min_gain
 		self.leaf_indices = {0: 0}
@@ -38,16 +46,6 @@ class LGBMGrowthRules:
 		self.node_features: dict[int, np.ndarray] = {}
 		self.bonuses: dict[int, list[int]] = {}
 
-	@property
-	def max_leaves(self) -> int | None:
-		"""Number of leaves at which the growth stops."""
-		return self.num_leaves
-
-	@property
-	def depth_first(self) -> bool:
-		"""Whether the nodes are numbered depth first rather than in the order they were made."""
-		return False
-
 	def may_split(self, node: NodeContext) -> bool:
 		"""Whether a split of ``node`` is searched for."""
 		return node.summary.count >= 2 and (self.max_depth <= 0 or node.depth < self.max_depth)
@@ -57,11 +55,7 @@ class LGBMGrowthRules:
 	) -> np.ndarray:
 		"""Features to search for a split of ``node``, drawn for each node among those allowed."""
 		if node.index not in self.node_features:
-			allowed = self.allowed
-			interactions = self.constraints.interactions
-			if interactions is not None:
-				shared = frozenset().union(*(group for group in interactions if node.path <= group))
-				allowed = allowed[np.isin(allowed, list(shared))]
+			allowed = allowed_features(self.constraints.interactions, node.path, self.allowed)
 			self.node_features[node.index] = drawn(allowed, self.node_fraction, rng)
 
 		return self.node_features[node.index]
@@ -93,12 +87,6 @@ class LGBMGrowthRules:
 			return Choice(None, 0.0, invalid)
 
 		return Choice(column, float(decisions[column]) + self.min_gain, invalid)
-
-	def accepts(
-		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
-	) -> bool:
-		"""Whether ``node`` is split into children with these summaries."""
-		return True
 
 	def priority(
 		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float

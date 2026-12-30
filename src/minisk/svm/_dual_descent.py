@@ -5,8 +5,8 @@ import numpy as np
 from minisk._optimize.minimum import Minimum
 from minisk.svm._interval_problem import IntervalProblem
 
-_BLOCK_SIZE = 256
-_MIN_CURVATURE = 1e-12
+BLOCK_SIZE = 256
+MIN_CURVATURE = 1e-12
 
 
 def descend_dual(
@@ -22,7 +22,7 @@ def descend_dual(
 	n_samples, n_features = problem.rows.shape
 	bounds = np.full(n_samples, np.inf) if squared else problem.penalties
 	ridges = 1 / (2 * problem.penalties) if squared else np.zeros(n_samples)
-	curvatures = np.maximum(np.vecdot(problem.rows, problem.rows) + ridges, _MIN_CURVATURE)
+	curvatures = np.maximum(np.vecdot(problem.rows, problem.rows) + ridges, MIN_CURVATURE)
 
 	x = np.zeros(n_features)
 	multipliers = np.zeros(n_samples)
@@ -31,8 +31,8 @@ def descend_dual(
 	for n_iter in range(1, max_iter + 1):
 		largest = total = 0.0
 		order = rng.permutation(n_samples)
-		for begin in range(0, n_samples, _BLOCK_SIZE):
-			block = order[begin : begin + _BLOCK_SIZE]
+		for begin in range(0, n_samples, BLOCK_SIZE):
+			block = order[begin : begin + BLOCK_SIZE]
 			values = problem.rows[block] @ x + ridges[block] * multipliers[block]
 			violations = _violations(
 				values, multipliers[block], problem.low[block], problem.high[block], bounds[block]

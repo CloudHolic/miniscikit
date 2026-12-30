@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from minisk._core.numeric import sigmoid
+from minisk._core.numeric import logit, sigmoid
 
 
 class IdentityLink:
@@ -34,7 +34,7 @@ class LogitLink:
 
 	def link(self, prediction: np.ndarray) -> np.ndarray:
 		"""Raw prediction that gives each prediction."""
-		return np.log(prediction) - np.log1p(-prediction)
+		return logit(prediction)
 
 	def inverse_link(self, raw: np.ndarray) -> np.ndarray:
 		"""Prediction given by each raw prediction."""
@@ -46,7 +46,7 @@ class HalfLogitLink:
 
 	def link(self, prediction: np.ndarray) -> np.ndarray:
 		"""Raw prediction that gives each prediction."""
-		return (np.log(prediction) - np.log1p(-prediction)) / 2
+		return logit(prediction) / 2
 
 	def inverse_link(self, raw: np.ndarray) -> np.ndarray:
 		"""Prediction given by each raw prediction."""

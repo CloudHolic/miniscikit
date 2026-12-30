@@ -9,7 +9,7 @@ import numpy as np
 from minisk.extra.lightgbm._cegb import SplitCosts
 from minisk.extra.lightgbm._parameters import LGBMParams
 
-_GROUP = re.compile(r"\[([^\[\]]*)\]")
+GROUP = re.compile(r"\[([^\[\]]*)\]")
 
 
 @dataclass(frozen=True)
@@ -30,8 +30,8 @@ def split_constraints(
 ) -> SplitConstraints:
 	"""Constraints of ``params`` on the splits at ``thresholds`` of ``n_samples`` rows."""
 	n_features = len(categorical)
-	lazy = feature_costs("cegb_penalty_feature_lazy", params.cegb_penalty_feature_lazy, n_features)
-	coupled = feature_costs(
+	lazy = _feature_costs("cegb_penalty_feature_lazy", params.cegb_penalty_feature_lazy, n_features)
+	coupled = _feature_costs(
 		"cegb_penalty_feature_coupled", params.cegb_penalty_feature_coupled, n_features
 	)
 	costs = None
@@ -41,17 +41,17 @@ def split_constraints(
 		)
 
 	return SplitConstraints(
-		monotone_directions(params.monotone_constraints, categorical),
+		_monotone_directions(params.monotone_constraints, categorical),
 		thresholds,
 		params.monotone_constraints_method,
 		params.monotone_penalty,
-		gain_factors(params.feature_contri, n_features),
-		interaction_sets(params.interaction_constraints, n_features),
+		_gain_factors(params.feature_contri, n_features),
+		_interaction_sets(params.interaction_constraints, n_features),
 		costs,
 	)
 
 
-def monotone_directions(value: object, categorical: np.ndarray) -> np.ndarray:
+def _monotone_directions(value: object, categorical: np.ndarray) -> np.ndarray:
 	"""Direction, -1, 0 or 1, in which the output follows each feature."""
 	n_features = len(categorical)
 	if value is None:
@@ -66,7 +66,7 @@ def monotone_directions(value: object, categorical: np.ndarray) -> np.ndarray:
 	return values.astype(np.int64)
 
 
-def gain_factors(value: object, n_features: int) -> np.ndarray:
+def _gain_factors(value: object, n_features: int) -> np.ndarray:
 	"""Factor of the gain of a split on each feature, a negative one taken as 0."""
 	if value is None:
 		return np.ones(n_features)
@@ -74,7 +74,7 @@ def gain_factors(value: object, n_features: int) -> np.ndarray:
 	return np.maximum(_per_feature("feature_contri", value, n_features), 0.0)
 
 
-def feature_costs(name: str, value: object, n_features: int) -> np.ndarray:
+def _feature_costs(name: str, value: object, n_features: int) -> np.ndarray:
 	"""Cost of each feature given by the parameter ``name``, 0 without it."""
 	if value is None:
 		return np.zeros(n_features)
@@ -86,17 +86,17 @@ def feature_costs(name: str, value: object, n_features: int) -> np.ndarray:
 	return values
 
 
-def interaction_sets(value: object, n_features: int) -> list[frozenset[int]] | None:
+def _interaction_sets(value: object, n_features: int) -> list[frozenset[int]] | None:
 	"""Sets of features that may share a path of a tree, None for no constraint."""
 	if value is None:
 		return None
 
 	expected = "sets of feature indices, such as [[0, 1], [2]] or '[0,1],[2]'"
 	if isinstance(value, str):
-		if _GROUP.sub("", value).replace(",", "").strip():
+		if GROUP.sub("", value).replace(",", "").strip():
 			raise ValueError(f"interaction_constraints must be {expected}, got {value!r}")
 		groups: list[object] = [
-			[item for item in found.split(",") if item.strip()] for found in _GROUP.findall(value)
+			[item for item in found.split(",") if item.strip()] for found in GROUP.findall(value)
 		]
 	elif isinstance(value, Iterable):
 		groups = list(value)

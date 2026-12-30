@@ -6,8 +6,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.bunch import Bunch
-from minisk._core.inputs import as_vector
-from minisk._core.parameters import check_at_least
+from minisk._core.inputs import as_integer, as_real, as_vector
 from minisk._core.random import Seed, as_generator
 
 
@@ -30,17 +29,19 @@ def make_classification(
 	random_state: Seed = None,
 	return_x_y: bool = True,
 ) -> tuple[np.ndarray, np.ndarray] | Any:
-	"""Draw samples from clusters that belong to classes, returning them with their class labels."""
+	"""Samples drawn from clusters that belong to classes, with their class labels."""
 	parameters = locals()
-	check_at_least(1, n_samples=n_samples, n_informative=n_informative)
-	check_at_least(1, n_classes=n_classes, n_clusters_per_class=n_clusters_per_class)
-	check_at_least(0, n_redundant=n_redundant, n_repeated=n_repeated)
-	if not 0 <= flip_y <= 1:
-		raise ValueError(f"flip_y must be in [0, 1], got {flip_y}")
-	if not class_sep > 0:
-		raise ValueError(f"class_sep must be positive, got {class_sep}")
-	if scale is not None and np.ndim(scale) == 0 and not np.greater(scale, 0):
-		raise ValueError(f"scale must be positive, got {scale}")
+	n_samples = as_integer("n_samples", n_samples, low=1)
+	n_features = as_integer("n_features", n_features, low=1)
+	n_informative = as_integer("n_informative", n_informative, low=1)
+	n_redundant = as_integer("n_redundant", n_redundant, low=0)
+	n_repeated = as_integer("n_repeated", n_repeated, low=0)
+	n_classes = as_integer("n_classes", n_classes, low=1)
+	n_clusters_per_class = as_integer("n_clusters_per_class", n_clusters_per_class, low=1)
+	flip_y = as_real("flip_y", flip_y, low=0, high=1)
+	class_sep = as_real("class_sep", class_sep, low=0, open_low=True)
+	if scale is not None and np.ndim(scale) == 0:
+		scale = as_real("scale", scale, low=0, open_low=True)
 
 	n_random = n_features - n_informative - n_redundant - n_repeated
 	if n_random < 0:

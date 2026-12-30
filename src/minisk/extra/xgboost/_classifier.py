@@ -6,8 +6,9 @@ from typing import Any, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.columns import squeezed
 from minisk._core.estimator import ProbabilityClassifier
-from minisk.extra.xgboost._data import as_target_columns, squeezed
+from minisk.extra.xgboost._data import as_target_columns
 from minisk.extra.xgboost._evaluation import EvalSet, paired_eval_sets
 from minisk.extra.xgboost._model import XGBBase
 from minisk.extra.xgboost._objectives import Objective
@@ -37,42 +38,26 @@ class XGBClassifier(XGBBase, ProbabilityClassifier):
 		"""Fit the trees to the labels, round after round."""
 		samples = np.asarray(x)
 		labels = as_target_columns(y, len(samples))
+		classes = _classes_of(labels, y)
+		eval_sets = paired_eval_sets(eval_set, sample_weight_eval_set, base_margin_eval_set)
+		if any(not np.isin(found, classes).all() for _, found, *_ in eval_sets):
+			raise ValueError(f"The labels in eval_set must be among the classes in y, {classes}")
 
-		if labels.shape[1] > 1:
-			if not np.isin(labels, (0, 1)).all():
-				raise ValueError("Labels in a 2D array must be 0 or 1, one column per label")
-			self.classes_, self.n_classes_ = np.arange(2), 2
-			kind = "binary"
-		else:
-			classes = np.unique(labels)
-			if len(classes) < 2:
-				raise ValueError(f"y has only one class ({classes[0]}), but at least 2 are needed")
-
-			expected = np.arange(len(classes))
-			if not np.array_equal(classes, expected):
-				raise ValueError(
-					"Invalid classes inferred from unique values of `y`.  "
-					f"Expected: {expected}, got {np.unique(np.asarray(y))}"
-				)
-			self.classes_, self.n_classes_ = expected, len(classes)
-			kind = "multiclass" if len(classes) > 2 else "binary"
-			if (
-				kind == "multiclass"
-				and not callable(self.objective)
-				and self.objective not in SOFTMAX
-			):
+		multiclass = len(classes) > 2
+		with self._restored_on_error():
+			self.classes_, self.n_classes_ = classes, len(classes)
+			if multiclass and not callable(self.objective) and self.objective not in SOFTMAX:
 				self.objective = "multi:softprob"
 
-		eval_sets = paired_eval_sets(eval_set, sample_weight_eval_set, base_margin_eval_set)
-		self._fit(
-			samples,
-			labels,
-			kind=kind,
-			n_classes=self.n_classes_,
-			sample_weight=sample_weight,
-			base_margin=base_margin,
-			eval_sets=eval_sets,
-		)
+			self._fit(
+				samples,
+				labels,
+				kind="multiclass" if multiclass else "binary",
+				n_classes=len(classes),
+				sample_weight=sample_weight,
+				base_margin=base_margin,
+				eval_sets=eval_sets,
+			)
 
 		return self
 
@@ -116,3 +101,25 @@ class XGBClassifier(XGBBase, ProbabilityClassifier):
 	@property
 	def _multiclass(self) -> bool:
 		return self.n_classes_ > 2
+
+
+def _classes_of(labels: np.ndarray, y: ArrayLike) -> np.ndarray:
+	"""Classes from 0 up in a column of labels, or 0 and 1 for a column per label in ``y``."""
+	if labels.shape[1] > 1:
+		if not np.isin(labels, (0, 1)).all():
+			raise ValueError("Labels in a 2D array must be 0 or 1, one column per label")
+
+		return np.arange(2)
+
+	classes = np.unique(labels)
+	if len(classes) < 2:
+		raise ValueError(f"y must have at least 2 classes, got {classes}")
+
+	expected = np.arange(len(classes))
+	if not np.array_equal(classes, expected):
+		raise ValueError(
+			"Invalid classes inferred from unique values of `y`.  "
+			f"Expected: {expected}, got {np.unique(np.asarray(y))}"
+		)
+
+	return expected

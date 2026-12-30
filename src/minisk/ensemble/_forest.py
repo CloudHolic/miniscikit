@@ -1,15 +1,17 @@
 """Random Forest."""
 
-import warnings
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.caller import warn_caller
 from minisk._core.estimator import Estimator
-from minisk._core.parameters import check_counts
+from minisk._core.inputs import as_flag, as_integer
 from minisk._core.random import MAX_SEED, Seed, as_generator
+from minisk._trees.importance import normalized
+from minisk.ensemble._warm_start import check_n_features, check_n_trees
 from minisk.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 type OobScore = bool | Callable[[np.ndarray, np.ndarray], float]
@@ -61,9 +63,7 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 		if not importances:
 			return np.zeros(self.n_features_in_)
 
-		mean = np.mean(importances, axis=0)
-
-		return mean / mean.sum()
+		return normalized(np.mean(importances, axis=0))
 
 	@property
 	def estimators_samples_(self) -> list[np.ndarray]:
@@ -73,7 +73,11 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 		return [rows.copy() for rows in self._samples]
 
 	def _check_sampling(self) -> None:
-		check_counts(n_estimators=self.n_estimators)
+		as_integer("n_estimators", self.n_estimators, low=1)
+		as_flag("bootstrap", self.bootstrap)
+		as_flag("warm_start", self.warm_start)
+		if not callable(self.oob_score):
+			as_flag("oob_score", self.oob_score)
 		if not self.bootstrap and self.oob_score:
 			raise ValueError("Out-of-bag estimation needs bootstrap=True")
 		if not self.bootstrap and self.max_samples is not None:
@@ -90,9 +94,11 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 		subsample_weights: Callable[[np.ndarray], np.ndarray] | None = None,
 	) -> None:
 		"""Growth of the trees up to ``n_estimators``, each weighted by ``subsample_weights``."""
-		fitted = self.warm_start and hasattr(self, "estimators_")
-		estimators, samples = (list(self.estimators_), list(self._samples)) if fitted else ([], [])
-		self._check_growth(len(estimators), fitted=fitted)
+		estimators: list[T] = []
+		samples: list[np.ndarray] = []
+		if self._continues():
+			self._check_continued(x.shape[1], targets.shape[1])
+			estimators, samples = list(self.estimators_), list(self._samples)
 
 		size = self._drawn_size(len(x), float(weights.sum()) if weighted else None)
 		probabilities = weights / weights.sum()
@@ -118,17 +124,21 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 		self.n_outputs_ = targets.shape[1]
 		self.is_categorical_ = estimators[-1].is_categorical_
 
-	def _check_growth(self, n_grown: int, *, fitted: bool) -> None:
-		if self.n_estimators < n_grown:
+	def _continues(self) -> bool:
+		return self.warm_start and self._is_fitted()
+
+	def _check_continued(self, n_features: int, n_outputs: int) -> None:
+		n_grown = len(self.estimators_)
+		check_n_trees("n_estimators", self.n_estimators, "len(estimators_)", n_grown)
+		check_n_features(n_features, self.n_features_in_)
+		if n_outputs != self.n_outputs_:
 			raise ValueError(
-				f"n_estimators={self.n_estimators} must be at least len(estimators_)={n_grown} "
-				"when warm_start is True"
+				f"warm_start needs the {self.n_outputs_} outputs of the last fit, got {n_outputs}"
 			)
-		if fitted and self.n_estimators == n_grown:
-			warnings.warn(
+		if self.n_estimators == n_grown:
+			warn_caller(
 				"Warm-start fitting without increasing n_estimators does not fit new trees.",
 				UserWarning,
-				stacklevel=4,
 			)
 
 	def _drawn_size(self, n_samples: int, total_weight: float | None) -> int:
@@ -148,12 +158,11 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 					if total_weight is None
 					else f"total sum of sample weights is {total_weight}"
 				)
-				warnings.warn(
+				warn_caller(
 					f"Using the fractional value max_samples={value} when the {amount} results "
 					f"in a low number ({size}) of bootstrap samples. "
 					"We recommend passing `max_samples` as an integer instead.",
 					UserWarning,
-					stacklevel=4,
 				)
 			return size
 
@@ -196,11 +205,10 @@ class Forest[T: (DecisionTreeClassifier, DecisionTreeRegressor)](Estimator):
 				n_votes[unused] += 1
 
 		if not n_votes.all():
-			warnings.warn(
+			warn_caller(
 				"Some inputs do not have OOB scores. This probably means too few trees were used "
 				"to compute any reliable OOB estimates.",
 				UserWarning,
-				stacklevel=3,
 			)
 
 		voted = n_votes.reshape(n_samples, *[1] * len(shape))

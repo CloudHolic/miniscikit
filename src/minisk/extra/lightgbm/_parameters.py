@@ -1,6 +1,5 @@
 """Values of the parameters, with their defaults, aliases and checks."""
 
-import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -302,7 +301,7 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> LGBMParams:
 	given |= {name: value for name, value in kwargs.items() if value is not None}
 
 	def get(name: str, default: Any) -> Any:
-		return next((given[alias] for alias in ALIASES[name] if alias in given), default)
+		return _first_given(given, name, default)
 
 	boosting = get("boosting", "gbdt")
 	if boosting == "goss" or boosting not in BOOSTING:
@@ -430,7 +429,7 @@ def prediction_options(kwargs: Mapping[str, Any]) -> PredictionOptions:
 	given = {name: value for name, value in kwargs.items() if value is not None}
 
 	def get(name: str, default: Any) -> Any:
-		return next((given[alias] for alias in ALIASES[name] if alias in given), default)
+		return _first_given(given, name, default)
 
 	return PredictionOptions(
 		as_flag("pred_early_stop", get("pred_early_stop", False)),
@@ -451,19 +450,23 @@ def objective_aliases(kwargs: Mapping[str, Any]) -> list[str]:
 	return [name for name in OBJECTIVES if kwargs.get(name) is not None]
 
 
+def _first_given(given: Mapping[str, Any], name: str, default: Any) -> Any:
+	"""Value of the first alias of ``name`` that is given."""
+	return next((given[alias] for alias in ALIASES[name] if alias in given), default)
+
+
 def _iterations(n_estimators: object, given: Mapping[str, Any]) -> int:
 	found = {name: given[name] for name in ITERATIONS if name in given}
 	value = next(iter(found.values()), n_estimators)
 	number = as_integer("num_iterations", value)
 	if any(other != value for other in found.values()):
 		listed = ", ".join(f"{name}={found[name]}" for name in sorted(found))
-		warnings.warn(
+		warn_caller(
 			f"Found conflicting values for num_iterations provided via 'params': {listed}. "
 			f"LightGBM will perform up to {number} boosting rounds. To be confident in the maximum "
 			"number of boosting rounds LightGBM will perform and to suppress this warning, modify "
 			"'params' so that only one of those is present.",
 			UserWarning,
-			stacklevel=5,
 		)
 	if number <= 0:
 		raise ValueError(f"Number of boosting rounds must be greater than 0. Got {number}.")
@@ -536,7 +539,7 @@ def _seeds(seed: object, given: Mapping[str, Any]) -> Seeds:
 
 	*defaults, quantization, objective = derived
 	found = [
-		as_integer(name, next((given[a] for a in ALIASES[name] if a in given), default))
+		as_integer(name, _first_given(given, name, default))
 		for name, default in zip(names, defaults, strict=True)
 	]
 	objective = as_integer("objective_seed", given.get("objective_seed", objective))

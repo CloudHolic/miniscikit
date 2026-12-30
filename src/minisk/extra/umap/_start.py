@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from minisk._core.columns import group_sums
 from minisk._distances.minkowski import Euclidean
 from minisk._linalg.lanczos import top_eigenvectors
 from minisk._neighbors.nearest import nearest_neighbors
@@ -52,6 +53,23 @@ def spectral_start(
 	return points
 
 
+def start_among(
+	positions: np.ndarray, neighbors: np.ndarray, distances: np.ndarray, edges: Edges
+) -> np.ndarray:
+	"""Mean positions of the neighbors of new samples, weighted by the edges to these."""
+	n_samples = len(neighbors)
+	pulls = edges.weights[:, np.newaxis] * positions[edges.columns]
+	sums = group_sums(edges.rows, pulls, n_samples)
+	totals = np.bincount(edges.rows, edges.weights, minlength=n_samples)[:, np.newaxis]
+	start = np.divide(sums, totals, out=np.full_like(sums, np.nan), where=totals > 0)
+
+	# A sample equal to a fitted one starts at the same place.
+	rows, places = np.nonzero(distances == 0)
+	start[rows] = positions[neighbors[rows, places]]
+
+	return start
+
+
 def _part_start(edges: Edges, n_components: int, rng: np.random.Generator) -> np.ndarray:
 	"""Positions of linked samples, none farther than 1 from 0 in any dimension."""
 	n_samples = edges.n_columns
@@ -87,8 +105,7 @@ def _centers(
 	if x is None:
 		return rng.uniform(-1, 1, (n_parts, n_components))
 
-	sums = np.stack([np.bincount(labels, column, minlength=n_parts) for column in x.T], axis=1)
-	means = sums / np.bincount(labels)[:, np.newaxis]
+	means = group_sums(labels, x, n_parts) / np.bincount(labels)[:, np.newaxis]
 	u, s, _ = np.linalg.svd(means - means.mean(axis=0), full_matrices=False)
 	scores = u[:, :n_components] * s[:n_components]
 

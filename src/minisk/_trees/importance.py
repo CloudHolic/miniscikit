@@ -17,3 +17,10 @@ def impurity_decreases(tree: Tree, n_features: int) -> np.ndarray:
 	totals = np.bincount(tree.feature[split], decreases, minlength=n_features)
 
 	return totals / tree.weighted_n_node_samples[0]
+
+
+def normalized(totals: np.ndarray) -> np.ndarray:
+	"""Shares of the ``totals`` in their sum, or zeros without any."""
+	total = totals.sum()
+
+	return totals / total if total > 0 else totals

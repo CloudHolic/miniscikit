@@ -3,6 +3,7 @@
 import numpy as np
 
 from minisk._boosting.importance import split_totals
+from minisk._trees.importance import normalized
 from minisk._trees.structure import Tree
 
 
@@ -20,6 +21,5 @@ def importances(
 		"gain": np.divide(total_gains, counts, out=np.zeros(n_features), where=used),
 		"cover": np.divide(total_covers, counts, out=np.zeros(n_features), where=used),
 	}[importance_type]
-	total = values.sum()
 
-	return (values / total if total > 0 else values).astype(np.float32)
+	return normalized(values).astype(np.float32)

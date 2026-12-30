@@ -5,6 +5,7 @@ from numpy.typing import ArrayLike
 
 from minisk._core.estimator import Regressor
 from minisk._core.inputs import as_columns, as_flag, as_matrix, as_nonnegative_weights
+from minisk._core.parameters import check_same_length
 from minisk.linear_model._centering import Centered, centered
 
 
@@ -30,8 +31,7 @@ class LinearRegressor(Regressor):
 	) -> Centered:
 		x = as_matrix(x, copy=as_flag("copy_x", self.copy_x))
 		targets = as_columns(y).astype(x.dtype)
-		if len(targets) != len(x):
-			raise ValueError(f"y has {len(targets)} samples, but x has {len(x)}")
+		check_same_length(len(targets), len(x))
 
 		weights = None
 		if sample_weight is not None:

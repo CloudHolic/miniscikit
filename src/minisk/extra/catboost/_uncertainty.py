@@ -48,11 +48,8 @@ def _members(model: TrainedModel, samples: Samples, stop: int, n_members: int) -
 	if not step:
 		raise ValueError(f"{n_members} virtual ensembles need {2 * n_members} trees, got {stop}")
 
-	matrix = model.matrix(samples)
-	raw = np.zeros((len(samples), len(model.ensemble.base))) + model.ensemble.base
-	members = np.empty((len(samples), n_members, raw.shape[1]))
-	for index in range(stop):
-		raw += model.added(index, matrix)
+	members = np.empty((len(samples), n_members, len(model.ensemble.base)))
+	for index, raw in enumerate(model.staged(samples, 0, stop)):
 		later, rest = divmod(stop - 1 - index, step)
 		if not rest and later < n_members:
 			# What was learned by then has shrunk ahead of each of the later trees.

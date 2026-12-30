@@ -7,7 +7,7 @@ import numpy as np
 from minisk._optimize.line_search import Objective, Point, line_search
 from minisk._optimize.minimum import Minimum
 
-_N_PAIRS = 10
+N_PAIRS = 10
 
 
 def minimize_lbfgsb(
@@ -79,8 +79,8 @@ class _Curvature:
 		self.scale = 1.0
 		self.basis = np.zeros((size, 0))
 		self.middle = np.zeros((0, 0))
-		self._steps: deque[np.ndarray] = deque(maxlen=_N_PAIRS)
-		self._changes: deque[np.ndarray] = deque(maxlen=_N_PAIRS)
+		self._steps: deque[np.ndarray] = deque(maxlen=N_PAIRS)
+		self._changes: deque[np.ndarray] = deque(maxlen=N_PAIRS)
 
 	@property
 	def is_empty(self) -> bool:

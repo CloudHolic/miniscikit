@@ -3,12 +3,7 @@
 import numpy as np
 
 from minisk._core.labels import is_numeric
-
-
-def check_same_shape(truth: np.ndarray, predicted: np.ndarray) -> None:
-	"""Raise an error if the true and predicted targets differ in shape."""
-	if truth.shape != predicted.shape:
-		raise ValueError(f"y_true has shape {truth.shape}, but y_pred has {predicted.shape}")
+from minisk._core.parameters import check_same_shape
 
 
 def matches(truth: np.ndarray, predicted: np.ndarray) -> np.ndarray:

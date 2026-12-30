@@ -6,25 +6,25 @@ import numpy as np
 
 type Product = Callable[[np.ndarray], np.ndarray]
 
-_MAX_CONDITION = 1e8
+MAX_CONDITION = 1e8
 
 
 def conjugate_gradient(
 	product: Product, b: np.ndarray, *, limit: float, max_iter: int
-) -> np.ndarray:
-	"""Solution of a positive definite system up to a residual norm of ``limit``."""
+) -> tuple[np.ndarray, int, bool]:
+	"""Solution of a positive definite system, its steps, and whether its residual is small."""
 	x = np.zeros_like(b)
 	residual = b.copy()
 	direction = residual
 	squared = residual @ residual
 
-	for _ in range(max_iter):
+	for n_iter in range(max_iter):
 		if np.sqrt(squared) <= limit:
-			break
+			return x, n_iter, True
 		image = product(direction)
 		curvature = direction @ image
 		if curvature <= 0:
-			break
+			return x, n_iter, False
 
 		step = squared / curvature
 		x = x + step * direction
@@ -32,13 +32,13 @@ def conjugate_gradient(
 		previous, squared = squared, residual @ residual
 		direction = residual + squared / previous * direction
 
-	return x
+	return x, max_iter, bool(np.sqrt(squared) <= limit)
 
 
 def lsqr(
 	x: np.ndarray, b: np.ndarray, *, damp: float, tol: float, max_iter: int
-) -> tuple[np.ndarray, int]:
-	"""Damped least squares solution by Paige and Saunders (1982), and its iterations."""
+) -> tuple[np.ndarray, int, bool]:
+	"""Damped least squares by Paige and Saunders (1982), its steps, and whether they sufficed."""
 	eps = np.finfo(np.float64).eps
 	solution = np.zeros(x.shape[1], x.dtype)
 
@@ -46,7 +46,7 @@ def lsqr(
 	left, _ = _normalized(b)
 	right, alpha = _normalized(x.T @ left)
 	if alpha * b_norm == 0:
-		return solution, 0
+		return solution, 0, True
 
 	search = right
 	rho_bar, phi_bar = alpha, b_norm
@@ -78,11 +78,11 @@ def lsqr(
 		if (
 			normal_residual <= max(tol, eps)
 			or residual / b_norm <= max(tol, eps) * (1 + scale)
-			or norm * np.sqrt(squared_searches) >= _MAX_CONDITION
+			or norm * np.sqrt(squared_searches) >= MAX_CONDITION
 		):
-			return solution, n_iter
+			return solution, n_iter, True
 
-	return solution, max_iter
+	return solution, max_iter, False
 
 
 def _normalized(vector: np.ndarray) -> tuple[np.ndarray, float]:

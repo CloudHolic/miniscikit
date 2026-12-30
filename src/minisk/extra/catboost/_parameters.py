@@ -9,14 +9,14 @@ import numpy as np
 from minisk._core.inputs import as_integer, as_real
 from minisk._core.parameters import check_choice
 from minisk.extra.catboost._borders import BORDER_TYPES
-from minisk.extra.catboost._ctr_descriptions import (
+from minisk.extra.catboost._settings.ctr_descriptions import (
 	MAX_TARGET_BORDERS,
 	CtrRule,
 	ctr_rules,
 	ctr_rules_by_feature,
 )
-from minisk.extra.catboost._descriptions import Description
-from minisk.extra.catboost._feature_settings import (
+from minisk.extra.catboost._settings.descriptions import Description, name_of
+from minisk.extra.catboost._settings.feature_settings import (
 	MAX_BORDERS,
 	NAN_MODES,
 	BorderRule,
@@ -24,8 +24,8 @@ from minisk.extra.catboost._feature_settings import (
 	ignored_features,
 	per_feature,
 )
-from minisk.extra.catboost._learning_rate import DEFAULT_RATE, automatic_rate
-from minisk.extra.catboost._loss_traits import LOSSES, MULTICLASS, LossTraits, traits_of
+from minisk.extra.catboost._settings.learning_rate import DEFAULT_RATE, automatic_rate
+from minisk.extra.catboost._settings.loss_traits import LOSSES, MULTICLASS, LossTraits, traits_of
 
 # Every name of each parameter that has several, only one of which may be given.
 ALIASES = {
@@ -246,7 +246,7 @@ class _Resolver(_Values):
 		self.loss = loss
 		self.kind = kind
 		self.traits = traits_of(loss) if isinstance(loss, Description) else LossTraits()
-		self.loss_name = loss.name if isinstance(loss, Description) else None
+		self.loss_name = name_of(loss)
 
 	def params(self) -> CatBoostParams:
 		if self.loss_name is None and "eval_metric" not in self.given:

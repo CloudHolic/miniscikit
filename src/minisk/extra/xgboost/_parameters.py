@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.caller import warn_caller
-from minisk._core.inputs import as_flag, as_integer, as_real
+from minisk._core.inputs import as_flag, as_integer, as_real, as_single
 from minisk._core.parameters import check_choice
 from minisk.extra.xgboost._constraints import InteractionConstraints, MonotoneConstraints
 from minisk.extra.xgboost._evaluation import EvalMetric
@@ -62,7 +62,7 @@ class XGBParams:
 	colsample_bynode: float
 	reg_alpha: float
 	reg_lambda: float
-	scale_pos_weight: float | None
+	scale_pos_weight: float
 	base_score: np.ndarray | None
 	seed: int
 	missing: float
@@ -83,9 +83,9 @@ class XGBParams:
 	skip_drop: float
 	weighted_drop: bool
 	forest_normalized: bool
-	huber_slope: float | None
+	huber_slope: float
 	quantile_alpha: np.ndarray | None
-	tweedie_variance_power: float | None
+	tweedie_variance_power: float
 	disable_default_eval_metric: bool
 	lambdarank_pair_method: str
 	lambdarank_num_pair_per_sample: int
@@ -154,9 +154,7 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> XGBParams:
 		colsample_bynode=_fraction("colsample_bynode", get("colsample_bynode", 1.0)),
 		reg_alpha=_real("reg_alpha", get("reg_alpha", 0.0)),
 		reg_lambda=_real("reg_lambda", get("reg_lambda", 1.0)),
-		scale_pos_weight=None
-		if values["scale_pos_weight"] is None
-		else _real("scale_pos_weight", values["scale_pos_weight"]),
+		scale_pos_weight=_real("scale_pos_weight", get("scale_pos_weight", 1.0)),
 		base_score=_base_score(values["base_score"]),
 		seed=_seed(get("random_state", 0)),
 		missing=_missing(values["missing"]),
@@ -190,13 +188,11 @@ def resolve(values: Mapping[str, Any], kwargs: Mapping[str, Any]) -> XGBParams:
 			"normalize_type", extra("normalize_type", "tree"), ("tree", "forest")
 		)
 		== "forest",
-		huber_slope=None
-		if kwargs.get("huber_slope") is None
-		else _positive("huber_slope", kwargs["huber_slope"]),
+		huber_slope=as_real("huber_slope", extra("huber_slope", 1.0), low=0, open_low=True),
 		quantile_alpha=_quantile_alpha(kwargs.get("quantile_alpha")),
-		tweedie_variance_power=None
-		if kwargs.get("tweedie_variance_power") is None
-		else _real("tweedie_variance_power", kwargs["tweedie_variance_power"]),
+		tweedie_variance_power=_real(
+			"tweedie_variance_power", extra("tweedie_variance_power", 1.5)
+		),
 		disable_default_eval_metric=as_flag(
 			"disable_default_eval_metric", extra("disable_default_eval_metric", False)
 		),
@@ -255,10 +251,6 @@ def _real(name: str, value: object) -> float:
 	return as_real(name, value, low=0)
 
 
-def _positive(name: str, value: object) -> float:
-	return as_real(name, value, low=0, open_low=True)
-
-
 def _fraction(name: str, value: object) -> float:
 	return as_real(name, value, low=0, high=1)
 
@@ -277,7 +269,7 @@ def _base_score(value: object) -> np.ndarray | None:
 	if scores.ndim != 1 or not np.isfinite(scores).all():
 		raise ValueError(f"base_score must be a finite number or a list of them, got {value!r}")
 
-	return scores.astype(np.float32).astype(np.float64)
+	return as_single(scores)
 
 
 def _seed(value: object) -> int:

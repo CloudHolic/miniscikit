@@ -1,6 +1,7 @@
-"""Growth of a tree, leaf by leaf or with one question for every leaf of a level."""
+"""Growth of a tree, leaf by leaf."""
 
 import heapq
+from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Protocol
@@ -88,70 +89,6 @@ class SplitSearch(Protocol):
 		...
 
 
-@dataclass(frozen=True)
-class Question:
-	"""Question ``x[feature] > threshold`` asked of every leaf, and the rows that answer yes."""
-
-	feature: int
-	threshold: float
-	missing_go_to_left: bool
-	goes_right: np.ndarray
-
-
-class LevelSearch(Protocol):
-	"""Finder of the best question for all the leaves of a level at once."""
-
-	def best(self, leaves: np.ndarray, questions: list[Question]) -> Question | None:
-		"""Best question for the leaves that ``questions`` led to, given for each row, if any."""
-		...
-
-
-class GrowthRules(Protocol):
-	"""Choices of which nodes are split, on which features and in what order."""
-
-	@property
-	def max_leaves(self) -> int | None:
-		"""Number of leaves at which the growth stops."""
-		...
-
-	@property
-	def depth_first(self) -> bool:
-		"""Whether the nodes are numbered depth first rather than in the order they were made."""
-		...
-
-	def may_split(self, node: NodeContext) -> bool:
-		"""Whether a split of ``node`` is searched for."""
-		...
-
-	def features(
-		self, node: NodeContext, varying: np.ndarray, rng: np.random.Generator
-	) -> np.ndarray:
-		"""Features to search for a split of ``node``, in the order that settles ties."""
-		...
-
-	def choose(self, node: NodeContext, rows: np.ndarray, bests: FeatureBests) -> Choice:
-		"""Feature to split ``node`` on among its best splits."""
-		...
-
-	def accepts(
-		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
-	) -> bool:
-		"""Whether ``node`` is split into children with these summaries."""
-		...
-
-	def priority(
-		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
-	) -> tuple[float, int]:
-		"""Key of the split of ``node``, the lowest first and the earliest node on ties."""
-		...
-
-	def after_split(
-		self, parent: NodeContext, split: Split, children: tuple[NodeContext, NodeContext]
-	) -> dict[int, Bounds]:
-		"""New conditions of the open leaves, by number, to search again after a split."""
-		...
-
-
 def first_best(node: NodeContext, bests: FeatureBests) -> Choice:
 	"""Choice of the feature with the largest score, the first of them on ties."""
 	column = int(np.argmax(bests.scores))
@@ -162,8 +99,49 @@ def first_best(node: NodeContext, bests: FeatureBests) -> Choice:
 	return Choice(column, score - node.summary.score)
 
 
-@dataclass(frozen=True)
-class TreeGrowthRules:
+class GrowthRules(ABC):
+	"""Choices of which nodes are split, on which features and in what order."""
+
+	# Number of leaves at which the growth stops.
+	max_leaves: int | None
+	# Whether the nodes are numbered depth first rather than in the order they were made.
+	depth_first: bool = False
+
+	@abstractmethod
+	def may_split(self, node: NodeContext) -> bool:
+		"""Whether a split of ``node`` is searched for."""
+
+	@abstractmethod
+	def features(
+		self, node: NodeContext, varying: np.ndarray, rng: np.random.Generator
+	) -> np.ndarray:
+		"""Features to search for a split of ``node``, in the order that settles ties."""
+
+	def choose(self, node: NodeContext, rows: np.ndarray, bests: FeatureBests) -> Choice:
+		"""Feature to split ``node`` on among its best splits."""
+		return first_best(node, bests)
+
+	def accepts(
+		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
+	) -> bool:
+		"""Whether ``node`` is split into children with these summaries."""
+		return True
+
+	def priority(
+		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
+	) -> tuple[float, int]:
+		"""Key of the split of ``node``, the lowest first and the earliest node on ties."""
+		return -gain, 0
+
+	def after_split(
+		self, parent: NodeContext, split: Split, children: tuple[NodeContext, NodeContext]
+	) -> dict[int, Bounds]:
+		"""New conditions of the open leaves, by number, to search again after a split."""
+		return {}
+
+
+@dataclass
+class TreeGrowthRules(GrowthRules):
 	"""Rules of the decision trees, splitting first the leaf whose impurity falls the most."""
 
 	max_depth: int | None
@@ -172,10 +150,8 @@ class TreeGrowthRules:
 	max_leaves: int | None
 	min_impurity_decrease: float
 
-	@property
-	def depth_first(self) -> bool:
-		"""Whether the nodes are numbered depth first rather than in the order they were made."""
-		return self.max_leaves is None
+	def __post_init__(self) -> None:
+		self.depth_first = self.max_leaves is None
 
 	def may_split(self, node: NodeContext) -> bool:
 		"""Whether a split of ``node`` is searched for."""
@@ -198,10 +174,6 @@ class TreeGrowthRules:
 
 		return order[:n_visited][found[:n_visited]]
 
-	def choose(self, node: NodeContext, rows: np.ndarray, bests: FeatureBests) -> Choice:
-		"""Feature to split ``node`` on among its best splits."""
-		return first_best(node, bests)
-
 	def accepts(
 		self, node: NodeContext, left: NodeSummary, right: NodeSummary, gain: float
 	) -> bool:
@@ -213,12 +185,6 @@ class TreeGrowthRules:
 	) -> tuple[float, int]:
 		"""Key of the split of ``node``, the lowest first and the earliest node on ties."""
 		return -_improvement(node, left, right), 0
-
-	def after_split(
-		self, parent: NodeContext, split: Split, children: tuple[NodeContext, NodeContext]
-	) -> dict[int, Bounds]:
-		"""New conditions of the open leaves, by number, to search again after a split."""
-		return {}
 
 
 @dataclass
@@ -333,39 +299,6 @@ def grow_greedy(
 	return _as_tree(nodes, depth_first=rules.depth_first)
 
 
-def grow_oblivious(search: LevelSearch, n_rows: int, max_depth: int) -> Tree:
-	"""Tree with one question for each level, whose leaves have a bit for each answer."""
-	questions: list[Question] = []
-	leaves = np.zeros(n_rows, dtype=np.int64)
-
-	while len(questions) < max_depth:
-		question = search.best(leaves, questions)
-		if question is None:
-			break
-
-		questions.append(question)
-		leaves = leaves | question.goes_right.astype(np.int64) << (len(questions) - 1)
-
-		# A question that no longer tells rows apart leaves the tree and ends its growth.
-		redundant = _redundant(leaves, len(questions))
-		if redundant is not None:
-			del questions[redundant]
-			break
-
-	return _as_oblivious_tree(questions)
-
-
-def _redundant(leaves: np.ndarray, depth: int) -> int | None:
-	"""First question whose two answers never both occur among rows alike in all the others."""
-	occupied = np.bincount(leaves, minlength=1 << depth) > 0
-	numbers = np.arange(1 << depth)
-	for index in range(depth):
-		if not (occupied & occupied[numbers ^ (1 << index)]).any():
-			return index
-
-	return None
-
-
 def _plan(
 	node: _Node,
 	rows: np.ndarray,
@@ -447,24 +380,3 @@ def _as_tree(nodes: list[_Node], *, depth_first: bool) -> tuple[Tree, np.ndarray
 	gains = np.array([node.gain for node in ordered])
 
 	return tree, gains
-
-
-def _as_oblivious_tree(questions: list[Question]) -> Tree:
-	"""Tree that asks the last question first, so that its leaves stand in their order."""
-	n_leaves = 1 << len(questions)
-	nodes = np.arange(n_leaves - 1)
-	asked = [
-		question for level, question in enumerate(reversed(questions)) for _ in range(1 << level)
-	]
-
-	return Tree(
-		[*(2 * nodes + 1), *([-1] * n_leaves)],
-		[*(2 * nodes + 2), *([-1] * n_leaves)],
-		[*(question.feature for question in asked), *([-2] * n_leaves)],
-		[*(question.threshold for question in asked), *([-2.0] * n_leaves)],
-		np.zeros((2 * n_leaves - 1, 1, 1)),
-		missing_go_to_left=[
-			*(question.missing_go_to_left for question in asked),
-			*([False] * n_leaves),
-		],
-	)

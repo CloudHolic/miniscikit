@@ -7,9 +7,10 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.inputs import as_integer
 from minisk.extra.catboost._data import Samples, as_samples, as_table
 from minisk.extra.catboost._evaluation import History
-from minisk.extra.catboost._metric_traits import Task
+from minisk.extra.catboost._metrics.traits import Task
 from minisk.extra.catboost._parameters import CatBoostParams
 from minisk.extra.catboost._trained_model import TrainedModel
 
@@ -52,7 +53,11 @@ class Fitted:
 
 	def tree_range(self, start: int, stop: int) -> tuple[int, int]:
 		"""Checked first tree and end of the trees to use, where 0 stands for all of them."""
-		stop = stop or self.n_trees
+		return self.checked_range(start, as_integer("ntree_end", stop) or self.n_trees)
+
+	def checked_range(self, start: int, stop: int) -> tuple[int, int]:
+		"""First tree and end of the trees to use, of which there must be some."""
+		start, stop = as_integer("ntree_start", start), as_integer("ntree_end", stop)
 		if not 0 <= start < stop <= self.n_trees:
 			raise ValueError(
 				f"Empty or invalid tree range [{start}, {stop}) of {self.n_trees} trees"

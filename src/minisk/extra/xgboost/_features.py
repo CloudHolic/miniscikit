@@ -3,6 +3,7 @@
 import numpy as np
 
 from minisk._trees.growth import NodeContext
+from minisk._trees.interactions import allowed_features
 
 
 class FeatureSampler:
@@ -13,12 +14,12 @@ class FeatureSampler:
 		n_features: int,
 		fractions: tuple[float, float, float],
 		weights: np.ndarray | None,
-		groups: list[frozenset[int]] | None,
+		interactions: list[frozenset[int]] | None,
 		rng: np.random.Generator,
 	) -> None:
 		self.fractions = fractions
 		self.weights = weights
-		self.groups = groups
+		self.interactions = interactions
 		self.levels: dict[int, np.ndarray] = {}
 		self.tree = self._draw(np.arange(n_features), fractions[0], rng)
 
@@ -28,12 +29,7 @@ class FeatureSampler:
 			self.levels[node.depth] = self._draw(self.tree, self.fractions[1], rng)
 		drawn = self._draw(self.levels[node.depth], self.fractions[2], rng)
 
-		if self.groups is None:
-			return drawn
-
-		allowed = set().union(*(group for group in self.groups if node.path <= group))
-
-		return drawn[np.isin(drawn, list(allowed))]
+		return allowed_features(self.interactions, node.path, drawn)
 
 	def _draw(self, features: np.ndarray, fraction: float, rng: np.random.Generator) -> np.ndarray:
 		"""Sorted features drawn without replacement, in proportion to their weights if any."""

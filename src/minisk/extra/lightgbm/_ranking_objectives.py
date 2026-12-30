@@ -18,7 +18,7 @@ MAX_LEAD = 500.0
 class RankingObjective(LGBMObjective):
 	"""Base of the objectives of ranking, which start from 0 and predict the raw scores."""
 
-	metric = "ndcg"
+	margin_decides = True
 
 	def __init__(self, name: str, params: LGBMParams, groups: Groups) -> None:
 		super().__init__(name)

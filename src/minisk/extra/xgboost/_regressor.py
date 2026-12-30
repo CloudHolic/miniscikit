@@ -6,8 +6,9 @@ from typing import Any, Self
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.columns import squeezed
 from minisk._core.estimator import Regressor
-from minisk.extra.xgboost._data import as_target_columns, squeezed
+from minisk.extra.xgboost._data import as_target_columns
 from minisk.extra.xgboost._evaluation import EvalSet, paired_eval_sets
 from minisk.extra.xgboost._model import XGBBase
 from minisk.extra.xgboost._objectives import Objective

@@ -100,7 +100,7 @@ def as_metric(
 
 
 def _as_feature_weights(values: ArrayLike, n_features: int) -> np.ndarray:
-	weights = as_shaped("w", values, (n_features,), np.dtype(np.float64))
+	weights = as_shaped("w", values, (n_features,))
 	if (weights < 0).any() or not weights.any():
 		raise ValueError(f"w must hold non-negative weights that are not all 0, got {weights}")
 
@@ -109,7 +109,7 @@ def _as_feature_weights(values: ArrayLike, n_features: int) -> np.ndarray:
 
 def _variances(given: ArrayLike | None, n_features: int, data: np.ndarray | None) -> np.ndarray:
 	if given is not None:
-		variances = as_shaped("V", given, (n_features,), np.dtype(np.float64))
+		variances = as_shaped("V", given, (n_features,))
 		if (variances <= 0).any():
 			raise ValueError(f"V must hold positive variances, got {variances}")
 
@@ -133,9 +133,9 @@ def _whitening(
 	if "V" in parameters and "VI" in parameters:
 		raise ValueError('metric="mahalanobis" takes either V or its inverse VI, not both')
 	if "VI" in parameters:
-		return _root("VI", as_shaped("VI", parameters["VI"], shape, np.dtype(np.float64)), 0.5)
+		return _root("VI", as_shaped("VI", parameters["VI"], shape), 0.5)
 	if "V" in parameters:
-		return _root("V", as_shaped("V", parameters["V"], shape, np.dtype(np.float64)), -0.5)
+		return _root("V", as_shaped("V", parameters["V"], shape), -0.5)
 	if data is None:
 		raise ValueError('metric="mahalanobis" needs V or VI if y is given')
 	if len(data) < 2:

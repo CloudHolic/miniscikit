@@ -7,6 +7,7 @@ from numpy.typing import ArrayLike
 
 from minisk._core.estimator import Regressor
 from minisk._core.inputs import as_columns, as_matrix, as_nonnegative_weights
+from minisk._core.parameters import check_same_length
 from minisk._core.random import Seed
 from minisk._core.scores import r2
 from minisk.ensemble._forest import Forest, OobScore
@@ -62,8 +63,7 @@ class RandomForestRegressor(Regressor, Forest[DecisionTreeRegressor]):
 		self._check_sampling()
 		x = as_matrix(x, allow_nan=True)
 		targets = as_columns(y).astype(np.float64)
-		if len(targets) != len(x):
-			raise ValueError(f"y has {len(targets)} samples, but x has {len(x)}")
+		check_same_length(len(targets), len(x))
 
 		params = self._tree_params()
 		self._grow(

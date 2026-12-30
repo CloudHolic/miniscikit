@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.inputs import as_columns, as_flag, as_integer, as_matrix, as_real, as_shaped
+from minisk._core.parameters import check_same_length
 from minisk._core.random import Seed
 from minisk.linear_model._coordinate_descent import (
 	Descent,
@@ -49,8 +50,7 @@ def enet_path(
 
 	x = as_matrix(x, copy=as_flag("copy_x", copy_x))
 	targets = as_columns(y).astype(x.dtype)
-	if len(targets) != len(x):
-		raise ValueError(f"y has {len(targets)} samples, but x has {len(x)}")
+	check_same_length(len(targets), len(x))
 	joint = np.ndim(y) == 2
 	if as_flag("positive", positive) and joint:
 		raise ValueError("positive=True needs a single target in a 1D array")

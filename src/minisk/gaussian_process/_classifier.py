@@ -105,21 +105,9 @@ class GaussianProcessClassifier(GaussianProcess, Classifier):
 
 		return self.base_estimator_.latent_mean_and_variance(samples)
 
-	def log_marginal_likelihood(
-		self,
-		theta: ArrayLike | None = None,
-		eval_gradient: bool = False,
-		clone_kernel: bool = True,
-	) -> float | tuple[float, np.ndarray]:
-		"""Log likelihood of the labels under kernels with the given ``theta``, or its mean."""
-		self._check_fitted()
-		if theta is None:
-			if eval_gradient:
-				raise ValueError("The gradient needs a value of theta")
-			return self.log_marginal_likelihood_value_
-
-		value, gradient = self.base_estimator_.log_marginal_likelihood(
+	def _likelihood_at(
+		self, theta: ArrayLike, *, eval_gradient: bool, clone_kernel: bool
+	) -> tuple[float, np.ndarray]:
+		return self.base_estimator_.log_marginal_likelihood(
 			theta, eval_gradient=eval_gradient, clone_kernel=clone_kernel
 		)
-
-		return (value, gradient) if eval_gradient else value

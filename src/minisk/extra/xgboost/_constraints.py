@@ -40,10 +40,10 @@ def monotone_directions(constraints: MonotoneConstraints, n_features: int) -> np
 	return directions
 
 
-def interaction_groups(
+def interaction_sets(
 	constraints: InteractionConstraints, n_features: int
 ) -> list[frozenset[int]] | None:
-	"""Groups of features allowed to share a path, each feature in none forming its own."""
+	"""Sets of features allowed to share a path, each feature in none forming its own."""
 	if constraints is None:
 		return None
 

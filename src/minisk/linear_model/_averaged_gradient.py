@@ -17,18 +17,16 @@ def averaged_gradient(
 	curvatures: np.ndarray | float,
 	l1: float = 0.0,
 	l2: float,
-	fit_intercept: bool = False,
+	with_intercept: bool = False,
 	unbiased: bool,
 	tol: float,
 	max_iter: int,
 	rng: np.random.Generator,
 ) -> Minimum:
-	"""Minimum of a penalized mean loss, given its derivative by the raw values of each row."""
-	n_samples, n_features = x.shape
+	"""Minimum of a mean loss with penalties, except on the last column of ``with_intercept``."""
+	n_samples, n_features = len(x), x.shape[1] - with_intercept
 	penalized = np.ones(len(start), x.dtype)
-	if fit_intercept:
-		x = np.column_stack([x, np.ones(n_samples, x.dtype)])
-		penalized[-1] = 0
+	penalized[n_features:] = 0
 	penalized = penalized.reshape(-1, *[1] * (start.ndim - 1))
 
 	coefficients = start

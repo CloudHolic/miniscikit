@@ -59,11 +59,10 @@ def polynomial_kernel(
 	coef0: float = 1,
 ) -> np.ndarray:
 	"""The polynomial kernel ``(gamma * x @ y + coef0) ** degree``."""
-	if degree < 1:
-		raise ValueError(f"degree must be at least 1, got {degree}")
+	degree, shift = as_real("degree", degree, low=1), as_real("coef0", coef0)
 
 	x, y = as_pair(x, y)
-	return polynomial(x @ y.T, gamma=_resolve_gamma(gamma, x.shape[1]), coef0=coef0, degree=degree)
+	return polynomial(x @ y.T, gamma=_resolve_gamma(gamma, x.shape[1]), coef0=shift, degree=degree)
 
 
 def sigmoid_kernel(

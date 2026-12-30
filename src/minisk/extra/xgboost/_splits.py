@@ -2,46 +2,21 @@
 
 import numpy as np
 
+from minisk._trees.histogram import HistogramRules
 from minisk._trees.monotonic import Bounds
-from minisk.extra.xgboost._data import Categories
+from minisk.extra.xgboost._categories import Categories
 
 ALL_LEFT_GAP = np.float32(1e-6)
 
 
-class XGBSplitRules:
+class XGBSplitRules(HistogramRules):
 	"""Split rules of the exact method on sorted values, or of the histogram methods."""
 
-	min_gap = 0.0
+	largest_first = True
 
 	def __init__(self, has_missing: np.ndarray, *, exact: bool) -> None:
 		self.has_missing = has_missing
 		self.exact = exact
-
-	@property
-	def reverse_first(self) -> bool:
-		"""Whether the boundaries with the missing values on the left are tried first."""
-		return False
-
-	@property
-	def largest_first(self) -> bool:
-		"""Whether the largest boundary with the missing values on the left is tried first."""
-		return True
-
-	def bin_counts(self, counts: np.ndarray, weights: np.ndarray) -> np.ndarray:
-		"""Number of samples to count in each bin from its samples and their weight."""
-		return counts
-
-	def allowed_boundaries(self, features: np.ndarray) -> np.ndarray | None:
-		"""Only boundary that each of ``features`` may split at, or None for all of them."""
-		return None
-
-	def tries_both_sides(self, features: np.ndarray, has_missing: np.ndarray) -> np.ndarray:
-		"""Whether each of ``features`` tries its missing values on both sides, given the node's."""
-		return has_missing
-
-	def isolates_missing(self, features: np.ndarray) -> np.ndarray:
-		"""Whether each of ``features`` may split off its missing values alone to the right."""
-		return np.ones(len(features), dtype=bool)
 
 	def threshold(self, low: float, high: float) -> float:
 		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""

@@ -11,10 +11,11 @@ from numpy.typing import ArrayLike
 
 from minisk._boosting.ensemble import TreeEnsemble
 from minisk._boosting.raw_scores import RawScores
-from minisk._core.estimator import Estimator
 from minisk._core.inputs import as_categorical_mask, as_directions, as_flag, as_integer, as_real
 from minisk._core.parameters import check_choice
 from minisk._core.random import MAX_SEED, Seed, as_generator
+from minisk._losses.loss import Loss
+from minisk.ensemble._boosted_trees import BoostedTrees
 from minisk.ensemble._hist_gradient_boosting.bins import Bins
 from minisk.ensemble._hist_gradient_boosting.constraints import Interactions, interaction_sets
 from minisk.ensemble._hist_gradient_boosting.data import Samples
@@ -30,6 +31,7 @@ from minisk.ensemble._hist_gradient_boosting.scoring import (
 	takes_weights,
 )
 from minisk.ensemble._hist_gradient_boosting.training import TrainingParams, train
+from minisk.ensemble._warm_start import check_n_features, check_n_trees, check_objective
 from minisk.model_selection import train_test_split
 
 type Scoring = str | Callable[..., Any] | None
@@ -37,7 +39,7 @@ type Scoring = str | Callable[..., Any] | None
 MIN_SAMPLES_FOR_STOPPING = 10_000
 
 
-class HistGradientBoosting(Estimator):
+class HistGradientBoosting(BoostedTrees):
 	"""Base of the estimators that add up trees grown on histograms of the gradients."""
 
 	n_trees_per_iteration_: int
@@ -62,7 +64,6 @@ class HistGradientBoosting(Estimator):
 	categorical_features: ArrayLike | Literal["from_dtype"] | None
 	monotonic_cst: ArrayLike | None
 	interaction_cst: Interactions
-	warm_start: bool
 	early_stopping: Literal["auto"] | bool
 	scoring: Scoring
 	validation_fraction: float | None
@@ -76,6 +77,10 @@ class HistGradientBoosting(Estimator):
 		self._check_fitted()
 
 		return self._ensemble.n_rounds
+
+	@property
+	def _loss(self) -> Loss:
+		return self._objective.loss
 
 	@abstractmethod
 	def _truth(self, y: np.ndarray) -> np.ndarray:
@@ -100,7 +105,9 @@ class HistGradientBoosting(Estimator):
 
 		continued = self._continues()
 		if continued:
-			self._check_continued(max_iter, n_features, objective)
+			check_n_trees("max_iter", max_iter, "n_iter_", self.n_iter_)
+			check_n_features(n_features, self.n_features_in_)
+			check_objective(objective, self._objective)
 		else:
 			self._seed = int(as_generator(self.random_state).integers(MAX_SEED))
 		drawn = np.random.default_rng(self._seed).integers(MAX_SEED, size=max_iter + 3)
@@ -110,19 +117,16 @@ class HistGradientBoosting(Estimator):
 		if stops_early and given is None:
 			data, validation = self._split(data, split_seed, stratified=stratified)
 
-		if not continued:
+		if continued:
+			self._ensemble = self._ensemble.copy()
+		else:
 			self._ensemble = TreeEnsemble(objective.start(data))
-			self._bins = Bins(
-				data.x,
-				data.weights,
-				np.zeros(n_features, dtype=bool) if categorical is None else categorical,
-				max_bins,
-				np.random.default_rng(bin_seed),
-			)
+			self._bins = self._new_bins(data, categorical, max_bins, bin_seed)
 		histories: list[list[float]] = [[], []]
 		if continued and stops_early:
 			histories = [self.train_score_.tolist(), self.validation_score_.tolist()]
 
+		# A scoring function is given the model itself, so its attributes are set before training.
 		self._objective = objective
 		self.n_features_in_ = n_features
 		self.n_trees_per_iteration_ = objective.n_outputs
@@ -137,15 +141,12 @@ class HistGradientBoosting(Estimator):
 			if scoring != "loss":
 				score_rng = np.random.default_rng(score_seed)
 				rows[0] = scored_rows(data.y, score_rng, stratified=stratified)
+			scored = [
+				ScoredSamples(part.take(chosen), found, chosen)
+				for part, found, chosen in zip(parts, scores, rows, strict=True)
+			]
 			stopping = EarlyStopping(
-				partial(self._score, scoring),
-				[
-					ScoredSamples(part.take(chosen), found, chosen)
-					for part, found, chosen in zip(parts, scores, rows, strict=True)
-				],
-				histories[: len(parts)],
-				patience,
-				tol,
+				partial(self._score, scoring), scored, histories[: len(parts)], patience, tol
 			)
 
 		train(
@@ -159,6 +160,14 @@ class HistGradientBoosting(Estimator):
 			stopping,
 		)
 		self.train_score_, self.validation_score_ = map(np.array, histories)
+
+	def _new_bins(
+		self, data: Samples, categorical: np.ndarray | None, max_bins: int, seed: int
+	) -> Bins:
+		if categorical is None:
+			categorical = np.zeros(data.x.shape[1], dtype=bool)
+
+		return Bins(data.x, data.weights, categorical, max_bins, np.random.default_rng(seed))
 
 	def _training_params(
 		self, n_features: int, categorical: np.ndarray | None, objective: Objective
@@ -250,23 +259,6 @@ class HistGradientBoosting(Estimator):
 			raise ValueError("The samples held out for validation or the others have no weight")
 
 		return parts
-
-	def _continues(self) -> bool:
-		return as_flag("warm_start", self.warm_start) and hasattr(self, "_ensemble")
-
-	def _check_continued(self, max_iter: int, n_features: int, objective: Objective) -> None:
-		if max_iter < self.n_iter_:
-			raise ValueError(
-				f"max_iter={max_iter} must be at least n_iter_={self.n_iter_} "
-				"when warm_start is True"
-			)
-		if n_features != self.n_features_in_:
-			raise ValueError(
-				f"warm_start needs the {self.n_features_in_} features of the last fit, "
-				f"got {n_features}"
-			)
-		if type(objective) is not type(self._objective):
-			raise ValueError("warm_start needs the loss of the last fit")
 
 	def _raw_scores(self, x: np.ndarray) -> RawScores:
 		start = np.tile(self._ensemble.base, (len(x), 1))

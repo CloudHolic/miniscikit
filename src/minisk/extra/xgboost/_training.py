@@ -9,9 +9,10 @@ from minisk._trees.histogram import HistogramSplits
 from minisk._trees.second_order import SecondOrder, SecondOrderMeasure
 from minisk._trees.splits import SortedSplits
 from minisk._trees.structure import Tree
-from minisk.extra.xgboost._constraints import interaction_groups, monotone_directions
-from minisk.extra.xgboost._cuts import Bins
-from minisk.extra.xgboost._data import Categories, TrainingData, as_feature_weights
+from minisk.extra.xgboost._bins import Bins
+from minisk.extra.xgboost._categories import Categories
+from minisk.extra.xgboost._constraints import interaction_sets, monotone_directions
+from minisk.extra.xgboost._data import TrainingData, as_feature_weights
 from minisk.extra.xgboost._dropout import Dropout
 from minisk.extra.xgboost._evaluation import Evaluation
 from minisk.extra.xgboost._features import FeatureSampler
@@ -62,7 +63,7 @@ class _Training:
 
 		samples, n_features = data.samples, data.samples.shape[1]
 		self.directions = monotone_directions(params.monotone_constraints, n_features)
-		self.groups = interaction_groups(params.interaction_constraints, n_features)
+		self.interactions = interaction_sets(params.interaction_constraints, n_features)
 		self.feature_weights = as_feature_weights(params.feature_weights, n_features)
 		self.exact = params.tree_method == "exact"
 		self.split_rules = XGBSplitRules(np.isnan(samples).any(axis=0), exact=self.exact)
@@ -152,12 +153,12 @@ class _Training:
 			self.data.samples.shape[1],
 			(params.colsample_bytree, params.colsample_bylevel, params.colsample_bynode),
 			self.feature_weights,
-			self.groups,
+			self.interactions,
 			self.rng,
 		)
 		rules = XGBGrowthRules(
 			params.max_depth,
-			0 if self.exact else params.max_leaves,
+			None if self.exact else params.max_leaves or None,
 			params.lossguide and not self.exact,
 			0.0 if self.exact else params.gamma,
 			sampler,

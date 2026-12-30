@@ -2,7 +2,7 @@
 
 import numpy as np
 
-_BLOCK = 64
+BLOCK = 64
 
 
 def pivoted_lower(a: np.ndarray) -> np.ndarray:
@@ -12,8 +12,8 @@ def pivoted_lower(a: np.ndarray) -> np.ndarray:
 	order = np.arange(n_rows)
 
 	# Columns are factored in blocks so that most of the update is one matrix product.
-	for start in range(0, n_cols, _BLOCK):
-		end = min(start + _BLOCK, n_cols)
+	for start in range(0, n_cols, BLOCK):
+		end = min(start + BLOCK, n_cols)
 		for j in range(start, end):
 			pivot = j + int(np.argmax(np.abs(work[j:, j])))
 

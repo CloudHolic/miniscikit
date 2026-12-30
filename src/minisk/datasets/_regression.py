@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from minisk._core.parameters import check_at_least
+from minisk._core.inputs import as_integer, as_real
 from minisk._core.random import Seed, as_generator
 
 
@@ -20,19 +20,19 @@ def make_regression(
 	coef: bool = False,
 	random_state: Seed = None,
 ) -> tuple[np.ndarray, ...]:
-	"""Draw samples and compute their targets with a random linear model."""
-	check_at_least(1, n_samples=n_samples, n_features=n_features, n_targets=n_targets)
-	check_at_least(0, n_informative=n_informative, noise=noise)
-
-	if not 0 <= tail_strength <= 1:
-		raise ValueError(f"tail_strength must be in [0, 1], got {tail_strength}")
-
+	"""Random samples, with their targets under a random linear model."""
+	n_samples = as_integer("n_samples", n_samples, low=1)
+	n_features = as_integer("n_features", n_features, low=1)
+	n_targets = as_integer("n_targets", n_targets, low=1)
+	n_informative = as_integer("n_informative", n_informative, low=0)
+	tail_strength = as_real("tail_strength", tail_strength, low=0, high=1)
+	noise = as_real("noise", noise, low=0)
 	rng = as_generator(random_state)
 
 	if effective_rank is None:
 		samples = rng.standard_normal((n_samples, n_features))
 	else:
-		check_at_least(1, effective_rank=effective_rank)
+		effective_rank = as_integer("effective_rank", effective_rank, low=1)
 		samples = _low_rank_matrix(n_samples, n_features, effective_rank, tail_strength, rng)
 
 	# The samples are in random order already, so only the features need shuffling.

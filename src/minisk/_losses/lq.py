@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from minisk._core.inputs import as_real
 from minisk._losses.links import IdentityLink
 from minisk._losses.loss import sample_sums
 
@@ -10,10 +11,7 @@ class Lq(IdentityLink):
 	"""Absolute difference raised to the power ``q``."""
 
 	def __init__(self, q: float) -> None:
-		if not (np.isfinite(q) and q >= 1):
-			raise ValueError(f"q must be finite and at least 1, got {q}")
-
-		self.q = float(q)
+		self.q = as_real("q", q, low=1)
 
 	def loss(self, y_true: np.ndarray, raw: np.ndarray) -> np.ndarray:
 		"""Loss of each sample, summed over its outputs."""

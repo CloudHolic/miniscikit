@@ -4,15 +4,17 @@ from dataclasses import replace
 
 import numpy as np
 
+from minisk._trees.histogram import HistogramRules
 from minisk._trees.monotonic import Bounds
 from minisk._trees.structure import Tree
 from minisk.extra.lightgbm._bins import NAN, NONE, Bins
 
 
-class LGBMSplitRules:
+class LGBMSplitRules(HistogramRules):
 	"""Split rules of the bins, with the missing values tried on the left first."""
 
-	min_gap = 0.0
+	reverse_first = True
+	largest_first = True
 
 	def __init__(self, bins: Bins, rng: np.random.Generator | None, *, quantized: bool) -> None:
 		self.n_total_bins = bins.n_total_bins
@@ -22,26 +24,8 @@ class LGBMSplitRules:
 		self.rng = rng
 		self.quantized = quantized
 
-	def threshold(self, low: float, high: float) -> float:
-		"""Threshold of a split between the neighboring values ``low`` and ``high``, maybe inf."""
-		return float(np.nextafter((low + high) / 2, np.inf))
-
 	def missing_go_to_left(self, feature: int, n_left: int, n_right: int) -> bool:
 		"""Whether missing values go left in a split on ``feature`` of a node that has none."""
-		return True
-
-	def prefers_last(self, features: np.ndarray) -> np.ndarray:
-		"""Whether ties between the boundaries on each of ``features`` go to the largest one."""
-		return np.zeros(len(features), dtype=bool)
-
-	@property
-	def reverse_first(self) -> bool:
-		"""Whether the boundaries with the missing values on the left are tried first."""
-		return True
-
-	@property
-	def largest_first(self) -> bool:
-		"""Whether the largest boundary with the missing values on the left is tried first."""
 		return True
 
 	def bin_counts(self, counts: np.ndarray, weights: np.ndarray) -> np.ndarray:

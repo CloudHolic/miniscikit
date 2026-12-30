@@ -10,7 +10,7 @@ from minisk._optimize.line_search import Point
 from minisk._optimize.minimum import Minimum
 from minisk._optimize.subgradient import subgradient_sizes
 
-_MAX_HALVINGS = 30
+MAX_HALVINGS = 30
 
 
 class Curvature(Protocol):
@@ -21,7 +21,7 @@ class Curvature(Protocol):
 		...
 
 
-class Objective[C: Curvature](Protocol):
+class CurvedObjective[C: Curvature](Protocol):
 	"""A function with two derivatives, all without the absolute penalty."""
 
 	def value_and_gradient(self, x: np.ndarray) -> tuple[float, np.ndarray]:
@@ -45,7 +45,7 @@ class SingularHessianError(Exception):
 
 
 def minimize_newton[C: Curvature](
-	objective: Objective[C],
+	objective: CurvedObjective[C],
 	start: np.ndarray,
 	step: Step[C],
 	*,
@@ -76,7 +76,7 @@ def minimize_newton[C: Curvature](
 
 
 def minimize_newton_cg(
-	objective: Objective[Curvature],
+	objective: CurvedObjective[Curvature],
 	start: np.ndarray,
 	*,
 	is_flat: Callable[[np.ndarray], bool],
@@ -93,7 +93,7 @@ def minimize_newton_cg(
 			break
 
 		accuracy = min(0.5, np.sqrt(np.abs(point.gradient).sum()))
-		direction = conjugate_gradient(
+		direction, _, _ = conjugate_gradient(
 			objective.curvature(point.x).product,
 			-point.gradient,
 			limit=accuracy * float(np.linalg.norm(point.gradient)),
@@ -107,7 +107,7 @@ def minimize_newton_cg(
 	return Minimum(point.x, max_iter, False)
 
 
-def _evaluate(objective: Objective[Curvature], x: np.ndarray, l1: np.ndarray) -> Point:
+def _evaluate(objective: CurvedObjective[Curvature], x: np.ndarray, l1: np.ndarray) -> Point:
 	"""Point with the whole value, but the gradient of only the smooth part."""
 	value, gradient = objective.value_and_gradient(x)
 
@@ -115,7 +115,7 @@ def _evaluate(objective: Objective[Curvature], x: np.ndarray, l1: np.ndarray) ->
 
 
 def _backtrack(
-	objective: Objective[Curvature], point: Point, direction: np.ndarray, l1: np.ndarray
+	objective: CurvedObjective[Curvature], point: Point, direction: np.ndarray, l1: np.ndarray
 ) -> Point | None:
 	"""First point that decreases the objective enough, halving the step from the whole one."""
 	absolute = l1 @ (np.abs(point.x + direction) - np.abs(point.x))
@@ -124,7 +124,7 @@ def _backtrack(
 	rounding = 16 * np.finfo(np.float64).eps * max(abs(point.value), 1.0)
 
 	step = 1.0
-	for _ in range(_MAX_HALVINGS):
+	for _ in range(MAX_HALVINGS):
 		found = _evaluate(objective, point.x + step * direction, l1)
 		if found.value <= point.value + 1e-4 * step * expected + rounding:
 			return found

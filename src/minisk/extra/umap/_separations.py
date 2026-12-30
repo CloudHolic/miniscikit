@@ -11,7 +11,7 @@ from minisk._core.parameters import check_choice
 from minisk._distances.choice import MetricName
 from minisk._distances.metric import Metric
 from minisk._distances.minkowski import Euclidean
-from minisk.extra.umap._metrics import ALIASES, as_named_metric
+from minisk.extra.umap._distances import ALIASES, DEFAULT_SHIFT, as_named_metric
 
 # Squared distances along the last axis of arrays that broadcast, and half their gradients
 # with respect to the first points.
@@ -71,7 +71,7 @@ def as_separation(metric: MetricName, keywords: Mapping[str, Any], n_components:
 	if name == "euclidean":
 		return euclidean
 	if name == "symmetric_kl":
-		return partial(_symmetric_kl, shift=keywords.get("z", 1e-11))
+		return partial(_symmetric_kl, shift=keywords.get("z", DEFAULT_SHIFT))
 
 	return partial(
 		_length,

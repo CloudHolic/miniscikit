@@ -4,8 +4,8 @@ import numpy as np
 
 from minisk._optimize.minimum import Minimum
 
-_BLOCK_SIZE = 256
-_MIN_CURVATURE = 1e-12
+BLOCK_SIZE = 256
+MIN_CURVATURE = 1e-12
 
 
 def separate_together(
@@ -22,7 +22,7 @@ def separate_together(
 	own = codes[:, np.newaxis] == np.arange(n_classes)
 	margins = 1.0 - own
 	bounds = penalties[:, np.newaxis] * own
-	curvatures = np.maximum(np.vecdot(rows, rows), _MIN_CURVATURE)
+	curvatures = np.maximum(np.vecdot(rows, rows), MIN_CURVATURE)
 
 	x = np.zeros((n_classes, rows.shape[1]))
 	multipliers = np.zeros((n_samples, n_classes))
@@ -30,8 +30,8 @@ def separate_together(
 	for n_iter in range(1, max_iter + 1):
 		largest = 0.0
 		order = rng.permutation(n_samples)
-		for begin in range(0, n_samples, _BLOCK_SIZE):
-			block = order[begin : begin + _BLOCK_SIZE]
+		for begin in range(0, n_samples, BLOCK_SIZE):
+			block = order[begin : begin + BLOCK_SIZE]
 			slopes = rows[block] @ x.T + margins[block]
 			rising = np.where(multipliers[block] < bounds[block], slopes, np.inf)
 			violations = slopes.max(axis=1) - rising.min(axis=1)

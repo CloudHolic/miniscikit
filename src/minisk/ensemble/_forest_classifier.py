@@ -1,18 +1,20 @@
 """Random Forest Classifier."""
 
-import warnings
 from typing import Literal, Self
 
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.caller import warn_caller
 from minisk._core.class_weights import ClassWeight, class_sample_weights
 from minisk._core.estimator import LogProbabilityClassifier
 from minisk._core.inputs import as_matrix, as_nonnegative_weights
 from minisk._core.labels import as_class_codes
+from minisk._core.parameters import check_same_length
 from minisk._core.random import Seed
 from minisk._core.scores import matches
 from minisk.ensemble._forest import Forest, OobScore
+from minisk.ensemble._warm_start import check_classes
 from minisk.tree import DecisionTreeClassifier
 
 
@@ -69,18 +71,18 @@ class RandomForestClassifier(LogProbabilityClassifier, Forest[DecisionTreeClassi
 		self._check_sampling()
 		x = as_matrix(x, allow_nan=True)
 		classes, codes = as_class_codes(y)
-		if len(codes) != len(x):
-			raise ValueError(f"y has {len(codes)} samples, but x has {len(x)}")
+		check_same_length(len(codes), len(x))
 		if self.oob_score and len(classes) > 1 and any(len(output) != 2 for output in classes):
 			raise ValueError("Out-of-bag estimation needs 2 classes in each of several outputs")
+		if self._continues():
+			check_classes(classes, self.classes_)
 
 		if self.warm_start and self.class_weight in ("balanced", "balanced_subsample"):
-			warnings.warn(
+			warn_caller(
 				'class_weight presets "balanced" or "balanced_subsample" are not recommended for '
 				"warm_start if the fitted data differs from the full dataset. Pass weights "
 				"computed on the full dataset as class_weight instead.",
 				UserWarning,
-				stacklevel=2,
 			)
 
 		weights = as_nonnegative_weights(sample_weight, len(x))

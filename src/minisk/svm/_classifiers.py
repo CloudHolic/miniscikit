@@ -74,6 +74,7 @@ class KernelClassifier(KernelMachine, Classifier, ABC):
 		self._fit_pairs(training, members, weights)
 		self.classes_ = classes
 		self.class_weight_ = by_class[np.unique(codes, return_index=True)[1]]
+		self._warn_unless_converged()
 
 		return self
 

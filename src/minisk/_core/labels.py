@@ -4,10 +4,11 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.inputs import as_flat
+from minisk._core.parameters import check_same_length
 
 
 def as_labels(values: ArrayLike) -> np.ndarray:
-	"""Convert the input to one class label per sample, or to a label indicator matrix."""
+	"""One class label per sample, or a label indicator matrix."""
 	labels = _as_label_array(values)
 	if labels.ndim == 2 and (not is_numeric(labels) or len(np.unique(labels)) > 2):
 		raise ValueError("A 2D array of labels must be numeric with at most 2 distinct values")
@@ -28,8 +29,7 @@ def as_single_labels(values: ArrayLike, n_samples: int) -> tuple[np.ndarray, np.
 	classes, codes = as_class_codes(as_flat(values))
 	if len(classes) > 1:
 		raise ValueError(f"y must have one label per sample, got {len(classes)} columns")
-	if len(codes) != n_samples:
-		raise ValueError(f"y has {len(codes)} samples, but x has {n_samples}")
+	check_same_length(len(codes), n_samples)
 	if len(classes[0]) < 2:
 		raise ValueError(f"y must have at least 2 classes, got only {classes[0][0]!r}")
 

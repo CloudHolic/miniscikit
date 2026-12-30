@@ -55,7 +55,7 @@ def euclidean_distances(
 	squared: bool = False,
 	x_norm_squared: ArrayLike | None = None,
 ) -> np.ndarray:
-	"""The Euclidean distances ``||x||^2 - 2 * x @ y + ||y||^2``."""
+	"""The Euclidean distances, from ``||x||^2 - 2 * x @ y + ||y||^2``."""
 	x, y = as_pair(x, y)
 	same = y is x
 	dtype = x.dtype

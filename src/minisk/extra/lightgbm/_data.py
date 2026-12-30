@@ -1,12 +1,12 @@
 """Checks and conversions of the samples, labels, weights, starting scores and feature names."""
 
-import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.caller import warn_caller
 from minisk._core.inputs import as_whole_numbers
 from minisk._ranking.groups import Groups
 from minisk.exceptions import DataConversionWarning
@@ -31,11 +31,6 @@ class TrainingData:
 	weights: np.ndarray | None
 	init_scores: np.ndarray | None
 	groups: Groups | None
-
-
-def as_single(values: np.ndarray) -> np.ndarray:
-	"""``values`` rounded to single precision, still as float64."""
-	return values.astype(np.float32).astype(np.float64)
 
 
 def as_samples(x: ArrayLike, owner: str, *, fitting: bool) -> np.ndarray:
@@ -249,7 +244,7 @@ def warn_overridden(categorical_feature: CategoricalFeature, aliases: list[str])
 		return
 
 	for alias in aliases:
-		warnings.warn(f"{alias} in param dict is overridden.", UserWarning, stacklevel=4)
+		warn_caller(f"{alias} in param dict is overridden.", UserWarning)
 
 
 def check_degrees(labels: np.ndarray, n_degrees: int) -> None:
@@ -268,19 +263,13 @@ def check_degrees(labels: np.ndarray, n_degrees: int) -> None:
 		)
 
 
-def squeezed(values: np.ndarray) -> np.ndarray:
-	"""Values of a single column as a 1D array, or every column as it is."""
-	return values[:, 0] if values.shape[1] == 1 else values
-
-
 def _as_vector(y: ArrayLike, n_samples: int) -> np.ndarray:
 	values = np.asarray(y)
 	if values.ndim == 2 and values.shape[1] == 1:
-		warnings.warn(
+		warn_caller(
 			"A column-vector y was passed when a 1d array was expected. Please change the shape "
 			"of y to (n_samples, ), for example using ravel().",
 			DataConversionWarning,
-			stacklevel=4,
 		)
 		values = values[:, 0]
 	if values.ndim != 1:

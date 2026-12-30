@@ -9,13 +9,13 @@ from numpy.typing import ArrayLike
 from minisk._core.inputs import as_real
 from minisk._core.scores import matches
 from minisk.extra.catboost._data import as_target_array
-from minisk.extra.catboost._descriptions import Description, Loss, loss_of, parse
 from minisk.extra.catboost._evaluation import EvalMetric, EvalSets
-from minisk.extra.catboost._feature_settings import PerFeature
 from minisk.extra.catboost._labels import Labels, class_multipliers, find_classes
-from minisk.extra.catboost._loss_traits import LOSSES, MULTICLASS
 from minisk.extra.catboost._model import CatBoostBase
 from minisk.extra.catboost._parameters import given_parameters
+from minisk.extra.catboost._settings.descriptions import Description, Loss, loss_of, name_of, parse
+from minisk.extra.catboost._settings.feature_settings import PerFeature
+from minisk.extra.catboost._settings.loss_traits import CLASSIFYING, MULTICLASS
 
 
 class CatBoostClassifier(CatBoostBase):
@@ -212,12 +212,11 @@ class CatBoostClassifier(CatBoostBase):
 	) -> Labels:
 		"""Classes as codes with the loss to train."""
 		loss = None if given.get("loss_function") is None else loss_of(given["loss_function"])
-		name = loss.name if isinstance(loss, Description) else None
-		if name is not None and not (name in LOSSES and LOSSES[name].classifies):
+		name = name_of(loss)
+		if name is not None and name not in CLASSIFYING:
 			raise ValueError(
-				f"Invalid loss_function={given['loss_function']!r}: for classifier use Logloss, "
-				"CrossEntropy, Focal, MultiClass, MultiClassOneVsAll, MultiLogloss, "
-				"MultiCrossEntropy or a custom objective object"
+				f"Invalid loss_function={given['loss_function']!r}: for classifier use "
+				f"{', '.join(CLASSIFYING)} or a custom objective object"
 			)
 
 		found = find_classes(y, n_samples, name, given)

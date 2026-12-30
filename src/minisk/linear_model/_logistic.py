@@ -34,7 +34,7 @@ type _Solver = Literal[
 	"lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "sag", "saga"
 ]
 
-_ABSOLUTE_SOLVERS = ("newton-cd", "newton-cd-gram", "saga")
+ABSOLUTE_SOLVERS = ("newton-cd", "newton-cd-gram", "saga")
 
 
 class LogisticRegression(LogProbabilityClassifier):
@@ -88,9 +88,8 @@ class LogisticRegression(LogProbabilityClassifier):
 			raise ValueError("The class weights leave no sample with a weight")
 
 		l1, l2 = alpha * l1_ratio / weights.sum(), alpha * (1 - l1_ratio) / weights.sum()
-		samples = x.astype(np.float64)
 		objective = LogisticObjective(
-			samples,
+			x.astype(np.float64),
 			codes,
 			weights,
 			n_classes=len(classes),
@@ -100,30 +99,7 @@ class LogisticRegression(LogProbabilityClassifier):
 		)
 		start = self._start(objective, x.shape[1], fit_intercept=fit_intercept)
 
-		match solver:
-			case "lbfgs":
-				minimum = solve_lbfgs(objective, start, tol=tol, max_iter=max_iter)
-			case "newton-cg":
-				minimum = solve_newton_cg(objective, start, tol=tol, max_iter=max_iter)
-			case "newton-cholesky":
-				minimum = solve_newton_cholesky(objective, start, tol=tol, max_iter=max_iter)
-			case "newton-cd" | "newton-cd-gram":
-				minimum = solve_newton_descent(
-					objective, start, gram=solver == "newton-cd-gram", tol=tol, max_iter=max_iter
-				)
-			case "sag" | "saga":
-				minimum = solve_averaged_gradient(
-					objective,
-					samples,
-					start,
-					l1=l1,
-					l2=l2,
-					unbiased=solver == "saga",
-					tol=tol,
-					max_iter=max_iter,
-					rng=rng,
-				)
-
+		minimum = _minimize(solver, objective, start, tol=tol, max_iter=max_iter, rng=rng)
 		self._store(minimum, objective, x)
 		self.classes_ = classes
 		self.solver_ = solver
@@ -157,9 +133,9 @@ class LogisticRegression(LogProbabilityClassifier):
 			return "newton-cd-gram" if x.shape[0] >= x.shape[1] else "newton-cd"
 
 		check_choice("solver", self.solver, ("auto", *get_args(_Solver.__value__)))
-		if self.l1_ratio > 0 and self.solver not in _ABSOLUTE_SOLVERS:
+		if self.l1_ratio > 0 and self.solver not in ABSOLUTE_SOLVERS:
 			raise ValueError(
-				f"l1_ratio={self.l1_ratio} needs one of the solvers {_ABSOLUTE_SOLVERS}, "
+				f"l1_ratio={self.l1_ratio} needs one of the solvers {ABSOLUTE_SOLVERS}, "
 				f"got {self.solver!r}"
 			)
 
@@ -197,3 +173,28 @@ class LogisticRegression(LogProbabilityClassifier):
 			self.intercept_ = coefficients[:, n_features]
 		self.n_iter_ = np.array([minimum.n_iter])
 		self.n_features_in_ = n_features
+
+
+def _minimize(
+	solver: _Solver,
+	objective: LogisticObjective,
+	start: np.ndarray,
+	*,
+	tol: float,
+	max_iter: int,
+	rng: np.random.Generator,
+) -> Minimum:
+	match solver:
+		case "lbfgs":
+			return solve_lbfgs(objective, start, tol=tol, max_iter=max_iter)
+		case "newton-cg":
+			return solve_newton_cg(objective, start, tol=tol, max_iter=max_iter)
+		case "newton-cholesky":
+			return solve_newton_cholesky(objective, start, tol=tol, max_iter=max_iter)
+		case "newton-cd" | "newton-cd-gram":
+			gram = solver == "newton-cd-gram"
+			return solve_newton_descent(objective, start, gram=gram, tol=tol, max_iter=max_iter)
+		case "sag" | "saga":
+			return solve_averaged_gradient(
+				objective, start, unbiased=solver == "saga", tol=tol, max_iter=max_iter, rng=rng
+			)

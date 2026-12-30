@@ -4,24 +4,24 @@ import math
 
 import numpy as np
 
-_N_NODES = 28
+N_NODES = 28
 # Before and after these scaled distances, the curve is 1 and 0 up to rounding.
-_NEAREST, _FARTHEST = 2.0**-450, 2.0**40
+NEAREST, FARTHEST = 2.0**-450, 2.0**40
 
 
 def matern_curve(nu: float, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 	"""Covariances at the scaled distances ``x``, and their falls per unit of ``log(x)``."""
-	inside = (x >= _NEAREST) & (x <= _FARTHEST)
-	values, falls = np.where(x > _FARTHEST, 0.0, 1.0), np.zeros_like(x)
+	inside = (x >= NEAREST) & (x <= FARTHEST)
+	values, falls = np.where(x > FARTHEST, 0.0, 1.0), np.zeros_like(x)
 	if not inside.any():
 		return values, falls
 
 	# The integrals are too slow for every pair, but on each octave a polynomial is as accurate.
 	fractions, exponents = np.frexp(x[inside])
 	first, last = exponents.min(), exponents.max()
-	angles = np.pi * (np.arange(_N_NODES) + 0.5) / _N_NODES
+	angles = np.pi * (np.arange(N_NODES) + 0.5) / N_NODES
 	nodes = np.ldexp((np.cos(angles) + 3) / 4, np.arange(first, last + 1)[:, np.newaxis])
-	basis = np.cos(np.outer(angles, np.arange(_N_NODES))) * 2 / _N_NODES
+	basis = np.cos(np.outer(angles, np.arange(N_NODES))) * 2 / N_NODES
 	basis[:, 0] /= 2
 
 	octaves, places = exponents - first, 4 * fractions - 3

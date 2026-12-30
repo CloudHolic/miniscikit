@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from minisk._core.inputs import as_real
 from minisk._losses.links import IdentityLink
 from minisk._losses.loss import sample_sums
 
@@ -10,10 +11,7 @@ class PseudoHuber(IdentityLink):
 	"""Smooth loss that is quadratic near the target and grows linearly beyond ``delta``."""
 
 	def __init__(self, delta: float = 1.0) -> None:
-		if not (np.isfinite(delta) and delta > 0):
-			raise ValueError(f"delta must be positive and finite, got {delta}")
-
-		self.delta = float(delta)
+		self.delta = as_real("delta", delta, low=0, open_low=True)
 
 	def loss(self, y_true: np.ndarray, raw: np.ndarray) -> np.ndarray:
 		"""Loss of each sample, summed over its outputs."""

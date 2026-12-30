@@ -1,10 +1,13 @@
 """Base classes of all estimators."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
+
 import numpy as np
 from numpy.typing import ArrayLike
 
 from minisk._core.configurable import Configurable, constructor_parameters
-from minisk._core.inputs import as_columns, as_matrix, as_weights
+from minisk._core.inputs import as_columns, as_feature_names, as_matrix, as_weights
 from minisk._core.labels import as_labels
 from minisk._core.scores import matches, r2
 from minisk.exceptions import NotFittedError
@@ -14,6 +17,7 @@ class Estimator(Configurable):
 	"""A configurable object that is fitted to data."""
 
 	n_features_in_: int
+	_fitted_attribute = "n_features_in_"
 
 	def __repr__(self) -> str:
 		# Comparing by repr avoids the elementwise equality of array parameters.
@@ -25,9 +29,31 @@ class Estimator(Configurable):
 
 		return f"{type(self).__name__}({', '.join(changed)})"
 
+	def _is_fitted(self) -> bool:
+		return hasattr(self, self._fitted_attribute)
+
+	@contextmanager
+	def _restored_on_error(self) -> Generator[None]:
+		before = dict(vars(self))
+		try:
+			yield
+		except BaseException:
+			vars(self).clear()
+			vars(self).update(before)
+			raise
+
 	def _check_fitted(self) -> None:
-		if not hasattr(self, "n_features_in_"):
+		if not self._is_fitted():
 			raise NotFittedError(f"{type(self).__name__} is not fitted yet, call fit first")
+
+	def _numbered_names(
+		self, prefix: str, count: int, input_features: ArrayLike | None
+	) -> np.ndarray:
+		"""Names of ``count`` outputs that do not depend on the names of the features."""
+		self._check_fitted()
+		as_feature_names(input_features, self.n_features_in_)
+
+		return np.array([f"{prefix}{i}" for i in range(count)], dtype=object)
 
 	def _as_new_samples(
 		self,

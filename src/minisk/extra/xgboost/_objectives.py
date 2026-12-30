@@ -7,8 +7,10 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._boosting.quantiles import lower_quantile
 from minisk._core.caller import warn_caller
-from minisk._core.numeric import sigmoid, softmax
+from minisk._core.columns import squeezed
+from minisk._core.numeric import logit, sigmoid, softmax
 from minisk._losses.gamma import Gamma
 from minisk._losses.logistic import Logistic
 from minisk._losses.loss import Loss
@@ -18,7 +20,6 @@ from minisk._losses.softmax import Softmax
 from minisk._losses.squared_error import SquaredError
 from minisk._losses.squared_log_error import SquaredLogError
 from minisk._losses.tweedie import Tweedie
-from minisk.extra.xgboost._data import squeezed
 from minisk.extra.xgboost._parameters import RANKING_PARAMETERS
 
 type Objective = str | Callable[..., tuple[ArrayLike, ArrayLike]] | None
@@ -35,6 +36,8 @@ class XGBObjective:
 	"""Objective of one name, with its gradients, starting score, link and default metric."""
 
 	metric = "rmse"
+	# Whether the starting score is undefined without samples.
+	needs_samples = False
 
 	def __init__(self, scale_pos_weight: float = 1.0) -> None:
 		self.scale_pos_weight = scale_pos_weight
@@ -197,7 +200,7 @@ class LogisticObjective(_FromLoss):
 
 		clipped = np.clip(scores, SMALLEST_PROBABILITY, 1 - SMALLEST_PROBABILITY)
 
-		return np.log(clipped) - np.log1p(-clipped)
+		return logit(clipped)
 
 	def check_base_score(self, scores: np.ndarray) -> None:
 		"""Raise an error if given starting predictions are outside the range of the link."""
@@ -268,6 +271,7 @@ class GammaObjective(_FromLoss, _LogLinked):
 	"""``reg:gamma``."""
 
 	metric = "gamma-deviance"
+	needs_samples = True
 
 	def __init__(self, scale_pos_weight: float) -> None:
 		super().__init__(Gamma(), scale_pos_weight)
@@ -304,6 +308,7 @@ class CoxObjective(_LogLinked):
 	"""``survival:cox``, whose targets are survival times, negative where censored."""
 
 	metric = "cox-nloglik"
+	needs_samples = True
 
 	def check(self, targets: np.ndarray) -> None:
 		"""Raise an error if a target is outside the range of the objective."""
@@ -370,6 +375,7 @@ class AbsoluteErrorObjective(_AdaptiveObjective):
 	"""``reg:absoluteerror``."""
 
 	metric = "mae"
+	needs_samples = True
 
 	def base_score(self, targets: np.ndarray, weights: np.ndarray, *, weighted: bool) -> np.ndarray:
 		"""Estimated starting prediction of each output, in the space of predictions."""
@@ -392,6 +398,7 @@ class QuantileObjective(_AdaptiveObjective):
 	"""``reg:quantileerror``, with one output per quantile."""
 
 	metric = "quantile"
+	needs_samples = True
 
 	def __init__(self, alphas: np.ndarray) -> None:
 		super().__init__()
@@ -422,13 +429,12 @@ class QuantileObjective(_AdaptiveObjective):
 				]
 			)
 
-		scores = []
-		for column, alpha in zip(columns.T, self.alphas, strict=True):
-			order = np.argsort(column, kind="stable")
-			cumulative = np.cumsum(weights[order])
-			scores.append(column[order][np.argmax(cumulative >= alpha * cumulative[-1])])
-
-		return np.array(scores)
+		return np.array(
+			[
+				lower_quantile(column, alpha, weights)
+				for column, alpha in zip(columns.T, self.alphas, strict=True)
+			]
+		)
 
 	def _smoothed(self, residuals: np.ndarray, scales: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 		alphas = np.broadcast_to(self.alphas, scales.shape)
@@ -452,6 +458,7 @@ class SoftmaxObjective(_FromLoss):
 	"""``multi:softprob`` and ``multi:softmax``, with one raw score per class."""
 
 	metric = "mlogloss"
+	needs_samples = True
 
 	def __init__(self, n_classes: int) -> None:
 		super().__init__(Softmax(), floor=MIN_HESSIAN, hessian_scale=2.0)
@@ -513,7 +520,7 @@ class CustomObjective(XGBObjective):
 
 	def link(self, scores: np.ndarray) -> np.ndarray:
 		"""Raw scores that give the predictions ``scores``."""
-		return np.log(scores) - np.log1p(-scores) if self.kind == "binary" else scores
+		return logit(scores) if self.kind == "binary" else scores
 
 	def transform(self, margins: np.ndarray) -> np.ndarray:
 		"""Predictions given by the raw scores."""

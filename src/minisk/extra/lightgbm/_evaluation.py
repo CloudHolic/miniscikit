@@ -1,7 +1,6 @@
 """Metrics recorded on the evaluation sets after each round, and early stopping."""
 
 import inspect
-import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -9,8 +8,11 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
+from minisk._core.caller import warn_caller
+from minisk._core.columns import squeezed
+from minisk._core.inputs import as_single
 from minisk._ranking.groups import Groups
-from minisk.extra.lightgbm._data import as_samples, as_single, as_weights, squeezed
+from minisk.extra.lightgbm._data import as_samples, as_weights
 from minisk.extra.lightgbm._metrics import Metric, metric_for
 from minisk.extra.lightgbm._objectives import UNSET, CustomObjective, LGBMObjective
 from minisk.extra.lightgbm._parameters import LGBMParams
@@ -307,7 +309,7 @@ def _pairs(samples: EvalArrays, labels: EvalArrays) -> list[tuple[ArrayLike, Arr
 		isinstance(samples, tuple) and isinstance(labels, tuple) and len(samples) == len(labels)
 	):
 		raise ValueError(
-			"If eval_x is a tuple, y_val must be a tuple of same length, and vice versa."
+			"If eval_x is a tuple, eval_y must be a tuple of same length, and vice versa."
 		)
 
 	return list(zip(samples, labels, strict=True))
@@ -330,7 +332,7 @@ def _patience(params: LGBMParams, sets: list[EvaluationSet], *, has_metrics: boo
 	if disabled is None:
 		return params.early_stopping_round
 
-	warnings.warn(disabled, UserWarning, stacklevel=5)
+	warn_caller(disabled, UserWarning)
 
 	return 0
 
