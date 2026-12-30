@@ -5,6 +5,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from minisk._core.blocks import row_blocks
+from minisk._distances.metric import Metric
+
 
 @dataclass(frozen=True)
 class NeighborPairs:
@@ -24,6 +27,17 @@ def neighbor_pairs(found: Iterable[tuple[np.ndarray, np.ndarray]], n_samples: in
 		keys.append(samples[others] * n_samples + neighbors[others])
 
 	return NeighborPairs(*np.divmod(np.sort(np.concatenate(keys)), n_samples))
+
+
+def distances_between(
+	a: np.ndarray, b: np.ndarray, rows: np.ndarray, columns: np.ndarray, metric: Metric
+) -> np.ndarray:
+	"""Distance from each of these ``rows`` of ``a`` to the one of ``columns`` in ``b``."""
+	distances = np.empty(len(rows))
+	for pairs in row_blocks(len(rows), b.shape[1]):
+		distances[pairs] = metric.between(a[rows[pairs]], b[columns[pairs]])
+
+	return distances
 
 
 def first_linked(a: np.ndarray, b: np.ndarray, n_samples: int) -> np.ndarray:

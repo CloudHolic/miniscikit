@@ -3,4 +3,3 @@
 from minisk.extra.umap._model import UMAP
 
 __all__ = ["UMAP"]
- 

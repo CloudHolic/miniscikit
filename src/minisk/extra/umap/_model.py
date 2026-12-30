@@ -27,10 +27,14 @@ from minisk._core.random import Seed, as_generator
 from minisk._distances.choice import MetricName
 from minisk._distances.metric import Metric
 from minisk._neighbors.nearest import nearest_among, nearest_in_table, nearest_neighbors
+from minisk._neighbors.pairs import distances_between
 from minisk.decomposition import PCA
 from minisk.extra.umap._curve import fit_curve
-from minisk.extra.umap._graph import Edges, neighbor_edges, symmetrized
+from minisk.extra.umap._density import DensityTerm, embedded_radii, log_radii
+from minisk.extra.umap._graph import Edges, neighbor_edges, symmetrized, with_self
+from minisk.extra.umap._inverse import samples_at
 from minisk.extra.umap._metrics import as_named_metric, farthest
+from minisk.extra.umap._separations import as_distance, as_separation, euclidean
 from minisk.extra.umap._start import spectral_start, stretched
 from minisk.extra.umap._targets import with_labels, with_targets
 from minisk.extra.umap._training import Forces, train
@@ -39,6 +43,8 @@ from minisk.extra.umap._training import Forces, train
 MANY_SAMPLES = 10_000
 FIT_EPOCHS = 500, 200
 TRANSFORM_EPOCHS = 100, 30
+# More epochs for densMAP, whose last ones also keep the density.
+DENSMAP_EPOCHS = 200
 # With no more epochs than this, faint edges are kept as with the default number.
 FEW_EPOCHS = 10
 
@@ -53,6 +59,8 @@ class UMAP(Estimator):
 
 	embedding_: np.ndarray
 	embedding_list_: list[np.ndarray]
+	rad_orig_: np.ndarray
+	rad_emb_: np.ndarray
 
 	def __init__(
 		self,
@@ -60,6 +68,8 @@ class UMAP(Estimator):
 		n_components: int = 2,
 		metric: MetricName = "euclidean",
 		metric_kwds: Mapping[str, Any] | None = None,
+		output_metric: MetricName = "euclidean",
+		output_metric_kwds: Mapping[str, Any] | None = None,
 		n_epochs: int | Sequence[int] | None = None,
 		learning_rate: float = 1.0,
 		init: Literal["auto", "spectral", "tswspectral", "pca", "random"] | np.ndarray = "auto",
@@ -78,6 +88,11 @@ class UMAP(Estimator):
 		target_weight: float = 0.5,
 		transform_seed: Seed = 42,
 		unique: bool = False,
+		densmap: bool = False,
+		dens_lambda: float = 2.0,
+		dens_frac: float = 0.3,
+		dens_var_shift: float = 0.1,
+		output_dens: bool = False,
 		disconnection_distance: float | None = None,
 		precomputed_knn: Knn = (None, None, None),
 	) -> None:
@@ -85,6 +100,8 @@ class UMAP(Estimator):
 		self.n_components = n_components
 		self.metric = metric
 		self.metric_kwds = metric_kwds
+		self.output_metric = output_metric
+		self.output_metric_kwds = output_metric_kwds
 		self.n_epochs = n_epochs
 		self.learning_rate = learning_rate
 		self.init = init
@@ -103,6 +120,11 @@ class UMAP(Estimator):
 		self.target_weight = target_weight
 		self.transform_seed = transform_seed
 		self.unique = unique
+		self.densmap = densmap
+		self.dens_lambda = dens_lambda
+		self.dens_frac = dens_frac
+		self.dens_var_shift = dens_var_shift
+		self.output_dens = output_dens
 		self.disconnection_distance = disconnection_distance
 		self.precomputed_knn = precomputed_knn
 
@@ -116,15 +138,22 @@ class UMAP(Estimator):
 
 	def fit_transform(
 		self, x: ArrayLike, y: ArrayLike | None = None, ensure_all_finite: Finite = True
-	) -> np.ndarray:
-		"""Fit to the samples and return their positions."""
-		return self.fit(x, y, ensure_all_finite).embedding_
+	) -> np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray]:
+		"""Positions of the samples after fitting, and with ``output_dens`` both kinds of radii."""
+		self.fit(x, y, ensure_all_finite)
+		if self.output_dens:
+			return self.embedding_, self.rad_orig_, self.rad_emb_
+
+		return self.embedding_
 
 	def transform(self, x: ArrayLike, ensure_all_finite: Finite = True) -> np.ndarray:
 		"""Positions of new samples among those of the fitted ones, which stay in place."""
 		x = self._as_new_samples(x, **_allowed(ensure_all_finite))
 		if np.array_equal(x, self._given, equal_nan=True):
 			return self.embedding_
+
+		if self.densmap:
+			raise NotImplementedError("densMAP cannot place new samples")
 
 		forces = self._as_forces()
 		n_epochs = self._as_epochs(len(x), TRANSFORM_EPOCHS)[-1]
@@ -144,6 +173,30 @@ class UMAP(Estimator):
 		)[0]
 
 		return points
+
+	def inverse_transform(self, x: ArrayLike) -> np.ndarray:
+		"""Samples that would be placed at the given positions."""
+		self._check_fitted()
+		places = as_matrix(x)
+		if places.shape[1] != self.embedding_.shape[1]:
+			raise ValueError(
+				f"The embedding has {self.embedding_.shape[1]} dimensions, "
+				f"but x has {places.shape[1]}"
+			)
+		if self.metric == "precomputed":
+			raise ValueError('metric="precomputed" has no samples to return')
+		if self.densmap:
+			raise ValueError("densMAP has no inverse transform")
+		self._check_placed()
+
+		forces = self._as_forces()
+		positions = self.embedding_[self._placed].astype(np.float64)
+		metric = as_distance(forces.separation)
+		samples = samples_at(
+			places, positions, self._given[self._placed], metric, forces.a, forces.b
+		)
+
+		return samples.astype(np.float32)
 
 	def update(self, x: ArrayLike, ensure_all_finite: Finite = True) -> None:
 		"""Add samples to the fitted ones and continue the layout with all of them."""
@@ -179,7 +232,15 @@ class UMAP(Estimator):
 				raise ValueError('unique=True needs samples, but metric="precomputed" has none')
 			x, first, copies = np.unique(given, axis=0, return_index=True, return_inverse=True)
 
+		densmap = as_flag("densmap", self.densmap)
+		output_dens = as_flag("output_dens", self.output_dens)
+		if densmap and forces.separation is not euclidean:
+			raise ValueError('densmap=True needs output_metric="euclidean"')
+
 		epochs = self._as_epochs(len(x), FIT_EPOCHS)
+		if densmap and self.n_epochs is None:
+			epochs = [epochs[0] + DENSMAP_EPOCHS]
+
 		edges = self._sample_edges(x)
 		if y is not None:
 			edges = self._with_targets(edges, y, first, len(given))
@@ -195,18 +256,35 @@ class UMAP(Estimator):
 			)
 
 		embeddings = np.full((len(epochs), len(x), n_components), np.nan, dtype=np.float32)
+		radii = np.full((2, len(x)), np.nan)
 		if len(placed) > 0:
 			edges, origins = edges.among(placed), first[placed]
 			if isinstance(init, str):
 				points = self._start(init, given, origins, edges, n_components, rng)
 			else:
 				points = init[origins]
+
+			if densmap or output_dens:
+				radii[0, placed] = log_radii(edges, self._edge_distances(given, origins, edges))
+			density = self._as_density_term(edges, radii[0, placed], forces)
+
 			embeddings[:, placed] = train(
-				stretched(points, rng), edges, forces, epochs=epochs, rng=rng
+				stretched(points, rng),
+				edges,
+				forces,
+				epochs=epochs,
+				rng=rng,
+				density=density if densmap else None,
 			)
+			if output_dens:
+				points = embeddings[-1, placed].astype(np.float64)
+				metric = as_distance(forces.separation)
+				radii[1, placed] = embedded_radii(points, self.n_neighbors, metric)
 
 		self.embedding_list_ = list(embeddings[:, copies])
 		self.embedding_ = self.embedding_list_[-1]
+		if output_dens:
+			self.rad_orig_, self.rad_emb_ = radii[:, copies]
 		self.n_features_in_ = given.shape[1]
 		self._given = given
 		self._placed = first[placed]
@@ -232,14 +310,25 @@ class UMAP(Estimator):
 			neighbors, distances = np.zeros((1, 2), dtype=np.intp), np.zeros((1, 2))
 		elif metric is None:
 			table = as_distances(np.where(np.isnan(x), np.inf, x), allow_infinity=True)
-			neighbors, distances = _with_self(nearest_in_table(table, n_neighbors - 1))
+			neighbors, distances = with_self(nearest_in_table(table, n_neighbors - 1))
 		else:
-			neighbors, distances = _with_self(nearest_neighbors(x, n_neighbors - 1, metric))
+			neighbors, distances = with_self(nearest_neighbors(x, n_neighbors - 1, metric))
 
 		distances = self._cut(distances)
 		edges = neighbor_edges(neighbors, distances, len(x), connectivity=connectivity)
 
-		return symmetrized(edges.where(edges.rows != edges.columns), mix)
+		return symmetrized(edges.between_samples(), mix)
+
+	def _edge_distances(self, given: np.ndarray, origins: np.ndarray, edges: Edges) -> np.ndarray:
+		"""Distances along edges between the samples numbered ``origins``."""
+		rows, columns = origins[edges.rows], origins[edges.columns]
+		metric = self._as_metric(given.shape[1])
+		if metric is None:
+			return given[rows, columns]
+
+		prepared = metric.prepare(given)
+
+		return distances_between(prepared, prepared, rows, columns, metric)
 
 	def _with_targets(
 		self, edges: Edges, y: ArrayLike, chosen: np.ndarray, n_samples: int
@@ -264,15 +353,14 @@ class UMAP(Estimator):
 			return edges
 
 		n_neighbors = min(n_neighbors, max(len(chosen) - 1, 2))
-		found = _with_self(nearest_neighbors(targets[chosen], n_neighbors - 1, metric))
+		found = with_self(nearest_neighbors(targets[chosen], n_neighbors - 1, metric))
 		similar = neighbor_edges(*found, len(chosen), connectivity=1)
 
-		return with_targets(edges, similar.where(similar.rows != similar.columns), weight)
+		return with_targets(edges, similar.between_samples(), weight)
 
 	def _surroundings(self, x: np.ndarray) -> tuple[np.ndarray, Edges]:
 		"""Mean positions of the neighbors of new samples, and the edges to these."""
-		if len(self._placed) == 0:
-			raise ValueError("None of the fitted samples has a position")
+		self._check_placed()
 
 		count = min(as_integer("n_neighbors", self.n_neighbors, low=2), len(self._placed))
 		connectivity = as_real("local_connectivity", self.local_connectivity, low=0)
@@ -305,6 +393,10 @@ class UMAP(Estimator):
 		start[rows] = positions[neighbors[rows, places]]
 
 		return start, edges
+
+	def _check_placed(self) -> None:
+		if len(self._placed) == 0:
+			raise ValueError("None of the fitted samples has a position")
 
 	def _as_metric(self, n_features: int) -> Metric | None:
 		"""Distance between samples, or None if the samples are given by their distances."""
@@ -345,6 +437,22 @@ class UMAP(Estimator):
 			learning_rate=as_real("learning_rate", self.learning_rate, low=0, open_low=True),
 			repulsion=as_real("repulsion_strength", self.repulsion_strength, low=0),
 			negative_rate=as_integer("negative_sample_rate", self.negative_sample_rate, low=1),
+			separation=as_separation(
+				self.output_metric,
+				as_mapping("output_metric_kwds", self.output_metric_kwds),
+				as_integer("n_components", self.n_components, low=1),
+			),
+		)
+
+	def _as_density_term(self, edges: Edges, radii: np.ndarray, forces: Forces) -> DensityTerm:
+		return DensityTerm(
+			edges,
+			radii,
+			forces.a,
+			forces.b,
+			weight=as_real("dens_lambda", self.dens_lambda, low=0),
+			shift=as_real("dens_var_shift", self.dens_var_shift, low=0),
+			share=as_real("dens_frac", self.dens_frac, low=0, high=1),
 		)
 
 	def _as_epochs(self, n_samples: int, defaults: tuple[int, int]) -> list[int]:
@@ -400,14 +508,6 @@ def _allowed(ensure_all_finite: Finite) -> dict[str, bool]:
 
 def _by_size(n_samples: int, choices: tuple[int, int]) -> int:
 	return choices[0] if n_samples <= MANY_SAMPLES else choices[1]
-
-
-def _with_self(found: tuple[np.ndarray, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-	"""Neighbors and distances with each sample as the first of its own neighbors."""
-	neighbors, distances = found
-	own = np.arange(len(neighbors))
-
-	return np.column_stack([own, neighbors]), np.column_stack([np.zeros(len(own)), distances])
 
 
 def _as_knn(knn: Knn, n_samples: int, n_neighbors: int) -> tuple[np.ndarray, np.ndarray]:

@@ -36,9 +36,21 @@ class Edges:
 
 		return Edges(rows, columns, self.weights, len(samples)).where((rows >= 0) & (columns >= 0))
 
+	def between_samples(self) -> Edges:
+		"""The edges that do not lead from a sample to itself."""
+		return self.where(self.rows != self.columns)
+
 	def without_faint(self, n_epochs: int) -> Edges:
 		"""The edges strong enough to be drawn at least once in ``n_epochs``."""
 		return self.where(self.weights >= self.weights.max(initial=0) / n_epochs)
+
+
+def with_self(found: tuple[np.ndarray, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+	"""Neighbors and distances with each sample as the first of its own neighbors."""
+	neighbors, distances = found
+	own = np.arange(len(neighbors))
+
+	return np.column_stack([own, neighbors]), np.column_stack([np.zeros(len(own)), distances])
 
 
 def neighbor_edges(

@@ -4,6 +4,7 @@ import numpy as np
 
 from minisk._core.blocks import row_blocks
 from minisk._distances.metric import Metric
+from minisk._neighbors.pairs import distances_between
 
 
 def nearest_neighbors(x: np.ndarray, count: int, metric: Metric) -> tuple[np.ndarray, np.ndarray]:
@@ -40,9 +41,7 @@ def _search(
 		own = rows.start if among_others else None
 		samples, others = _candidates(ranks - error, ranks + error, count, own)
 
-		measured = np.empty(len(samples))
-		for pairs in row_blocks(len(samples), b.shape[1]):
-			measured[pairs] = metric.between(a[rows][samples[pairs]], b[others[pairs]])
+		measured = distances_between(a[rows], b, samples, others, metric)
 		neighbors[rows], distances[rows] = _first(samples, others, measured, count)
 
 	return neighbors, distances
