@@ -4,6 +4,8 @@ Classical machine learning algorithms written from scratch with NumPy, for learn
 
 NumPy is the only dependency.
 
+The [Wiki](https://github.com/CloudHolic/miniscikit/wiki) explains how each algorithm works, in English and Korean.
+
 ## Installation
 
 Python 3.15 or later is required.
