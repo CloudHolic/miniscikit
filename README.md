@@ -11,7 +11,7 @@ The [Wiki](https://github.com/CloudHolic/miniscikit/wiki) explains how each algo
 Python 3.15 or later is required.
 
 ```bash
-pip install git+https://github.com/CloudHolic/miniscikit
+pip install miniscikit
 ```
 
 ## Example
